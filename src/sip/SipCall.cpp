@@ -1,0 +1,378 @@
+#include "SipCall.h"
+#include "CallManager.h"
+#include "config/AppConfig.h"
+#include "utils/Logger.h"
+
+// 根据号码构建完整 SIP URI（域名未配置时回退到服务器地址，并携带端口）
+static QString buildSipUri(const QString& target)
+{
+    if (target.startsWith("sip:") || target.startsWith("sips:")) {
+        return target;
+    }
+    AppConfig& cfg = AppConfig::instance();
+    QString domain = cfg.sipDomain().isEmpty() ? cfg.sipServer() : cfg.sipDomain();
+    return QString("sip:%1@%2:%3").arg(target, domain).arg(cfg.sipPort());
+}
+
+SipCall::SipCall(pjsua2::Account& acc, int callId)
+    : QObject()
+    , pjsua2::Call(acc, callId)
+{
+}
+
+SipCall::~SipCall()
+{
+    stopDurationTimer();
+    cancelAutoAnswer();
+}
+
+// ─── 通话操作 ────────────────────────────────────────────────────────────────
+
+bool SipCall::makeCall(const QString& destination)
+{
+    try {
+        m_direction = CallDirection::Outgoing;
+        m_remoteNumber = destination;
+
+        pjsua2::CallOpParam prm(true);
+
+        // 构建目标 SIP URI
+        QString targetUri = buildSipUri(destination);
+
+        pjsua2::Call::makeCall(targetUri.toStdString(), prm);
+        setCallState(CallState::Calling);
+
+        LOG_INFO("Making call to: " + targetUri);
+        return true;
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to make call: " + QString::fromStdString(err.reason));
+        setCallState(CallState::Disconnected);
+        return false;
+    }
+}
+
+void SipCall::answerCall()
+{
+    try {
+        cancelAutoAnswer();
+
+        pjsua2::CallOpParam prm;
+        prm.statusCode = PJSIP_SC_OK; // 200 OK
+
+        this->answer(prm);
+        setCallState(CallState::Connecting);
+
+        LOG_INFO("Answering call from: " + m_remoteNumber);
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to answer call: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::sendRinging()
+{
+    try {
+        pjsua2::CallOpParam prm;
+        prm.statusCode = PJSIP_SC_RINGING; // 180 Ringing
+
+        this->answer(prm);
+        LOG_INFO("Sent 180 Ringing for call from: " + m_remoteNumber);
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to send 180 Ringing: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::hangupCall()
+{
+    try {
+        cancelAutoAnswer();
+        stopDurationTimer();
+
+        // 呼叫从未建立成功时（底层 call id 无效），直接置为已断开，
+        // 避免 pjsua_call_hangup 内部断言导致崩溃
+        if (!this->isActive()) {
+            LOG_INFO("Call not active, skip hangup: " + m_remoteNumber);
+            setCallState(CallState::Disconnected);
+            return;
+        }
+
+        pjsua2::CallOpParam prm;
+        prm.statusCode = PJSIP_SC_DECLINE;
+
+        this->hangup(prm);
+        setCallState(CallState::Disconnecting);
+
+        LOG_INFO("Hanging up call with: " + m_remoteNumber);
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to hangup call: " + QString::fromStdString(err.reason));
+        setCallState(CallState::Disconnected);
+    }
+}
+
+void SipCall::transferCall(const QString& target)
+{
+    try {
+        pjsua2::CallOpParam prm;
+
+        // 构建转接目标 URI
+        QString targetUri = buildSipUri(target);
+
+        this->xfer(targetUri.toStdString(), prm);
+        setCallState(CallState::Transferring);
+
+        LOG_INFO("Transferring call to: " + targetUri);
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to transfer call: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::holdCall()
+{
+    try {
+        pjsua2::CallOpParam prm;
+
+        this->setHold(prm);
+        setCallState(CallState::OnHold);
+
+        LOG_INFO("Call put on hold");
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to hold call: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::resumeCall()
+{
+    try {
+        pjsua2::CallOpParam prm;
+
+        this->reinvite(prm);
+        setCallState(CallState::Connected);
+
+        LOG_INFO("Call resumed from hold");
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to resume call: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::muteAudio(bool mute)
+{
+    try {
+        pjsua2::CallInfo ci = this->getInfo();
+
+        for (const auto& media : ci.media) {
+            if (media.type == PJMEDIA_TYPE_AUDIO && media.index >= 0) {
+                pjsua2::AudioMedia audMed = this->getAudioMedia(media.index);
+
+                if (mute) {
+                    audMed.adjustRxLevel(0);
+                    audMed.adjustTxLevel(0);
+                } else {
+                    audMed.adjustRxLevel(1.0);
+                    audMed.adjustTxLevel(1.0);
+                }
+            }
+        }
+
+        m_audioMuted = mute;
+        LOG_INFO(mute ? "Audio muted" : "Audio unmuted");
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to mute audio: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::muteVideo(bool mute)
+{
+    try {
+        pjsua2::CallInfo ci = this->getInfo();
+
+        for (const auto& media : ci.media) {
+            if (media.type == PJMEDIA_TYPE_VIDEO && media.index >= 0) {
+                // 视频静音通过改变视频流方向（停止发送）实现
+                pjsua2::CallVidSetStreamParam param;
+                param.medIdx = media.index;
+                param.dir = mute ? PJMEDIA_DIR_NONE : PJMEDIA_DIR_ENCODING;
+                this->vidSetStream(PJSUA_CALL_VID_STRM_CHANGE_DIR, param);
+            }
+        }
+
+        m_videoMuted = mute;
+        LOG_INFO(mute ? "Video muted" : "Video unmuted");
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to mute video: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::sendDtmf(const QString& digits)
+{
+    try {
+        this->dialDtmf(digits.toStdString());
+        LOG_INFO("DTMF sent: " + digits);
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to send DTMF: " + QString::fromStdString(err.reason));
+    }
+}
+
+// ─── PJSIP 回调 ──────────────────────────────────────────────────────────────
+
+void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
+{
+    pjsua2::CallInfo ci = this->getInfo();
+
+    LOG_DEBUG("Call state changed: " + QString::number(ci.state));
+
+    switch (ci.state) {
+    case PJSIP_INV_STATE_CALLING:
+        // 来电方向保持振铃状态，避免被外呼的“正在呼叫”覆盖
+        setCallState(m_direction == CallDirection::Incoming ? CallState::Ringing
+                                                            : CallState::Calling);
+        break;
+
+    case PJSIP_INV_STATE_EARLY:
+        // 早期媒体（振铃音等）
+        break;
+
+    case PJSIP_INV_STATE_CONNECTING:
+        setCallState(CallState::Connecting);
+        break;
+
+    case PJSIP_INV_STATE_CONFIRMED:
+        setCallState(CallState::Connected);
+        startDurationTimer();
+        cancelAutoAnswer();
+        break;
+
+    case PJSIP_INV_STATE_DISCONNECTED:
+        stopDurationTimer();
+        cancelAutoAnswer();
+        setCallState(CallState::Disconnected);
+
+        // 通知 CallManager 通话结束
+        CallManager::instance().onCallEnded(this->getId(), m_remoteNumber, m_durationSeconds);
+        break;
+
+    default:
+        break;
+    }
+
+    emit stateChanged();
+}
+
+void SipCall::onCallMediaState(pjsua2::OnCallMediaStateParam& prm)
+{
+    pjsua2::CallInfo ci = this->getInfo();
+
+    for (const auto& media : ci.media) {
+        if (media.status == PJSUA_CALL_MEDIA_ACTIVE) {
+            if (media.type == PJMEDIA_TYPE_AUDIO) {
+                LOG_INFO("Audio media is active, index=" + QString::number(media.index));
+
+                // 连接音频媒体到声卡
+                pjsua2::AudioMedia audMed = this->getAudioMedia(media.index);
+                pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+                adm.getCaptureDevMedia().startTransmit(audMed);
+                audMed.startTransmit(adm.getPlaybackDevMedia());
+            }
+            else if (media.type == PJMEDIA_TYPE_VIDEO) {
+                LOG_INFO("Video media is active, index=" + QString::number(media.index));
+            }
+        }
+    }
+
+    emit mediaStateChanged();
+}
+
+void SipCall::onCallTransferRequest(pjsua2::OnCallTransferRequestParam& prm)
+{
+    LOG_INFO("Call transfer request received");
+
+    // 自动接受转接请求
+    prm.statusCode = PJSIP_SC_OK;
+}
+
+void SipCall::onCallTransferStatus(pjsua2::OnCallTransferStatusParam& prm)
+{
+    LOG_DEBUG("Call transfer status changed");
+}
+
+// ─── 私有方法 ────────────────────────────────────────────────────────────────
+
+void SipCall::setCallState(CallState state)
+{
+    if (m_callState != state) {
+        m_callState = state;
+        emit stateChanged();
+    }
+}
+
+void SipCall::startDurationTimer()
+{
+    m_durationSeconds = 0;
+    m_durationAccumMs = 0;
+    m_countDuration = true;
+    LOG_INFO("Duration counting started");
+}
+
+void SipCall::stopDurationTimer()
+{
+    m_countDuration = false;
+}
+
+void SipCall::tickDuration(int elapsedMs)
+{
+    if (!m_countDuration) {
+        return;
+    }
+    m_durationAccumMs += elapsedMs;
+    if (m_durationAccumMs >= 1000) {
+        m_durationSeconds += m_durationAccumMs / 1000;
+        m_durationAccumMs %= 1000;
+        if (m_durationSeconds <= 2) {
+            LOG_DEBUG("Duration tick: " + QString::number(m_durationSeconds) + "s");
+        }
+        emit durationUpdated();
+    }
+}
+
+void SipCall::handleAutoAnswer()
+{
+    if (!AppConfig::instance().autoAnswerEnabled()) {
+        return;
+    }
+
+    int delaySec = AppConfig::instance().autoAnswerDelay();
+    m_autoAnswerCountdown = delaySec;
+
+    LOG_INFO("Auto-answer enabled, will answer in " + QString::number(delaySec) + " seconds");
+
+    m_autoAnswerTimer = new QTimer();
+    m_autoAnswerTimer->setInterval(1000);
+
+    QObject::connect(m_autoAnswerTimer, &QTimer::timeout, [this]() {
+        m_autoAnswerCountdown--;
+        if (m_autoAnswerCountdown <= 0) {
+            cancelAutoAnswer();
+            answerCall();
+        }
+    });
+
+    m_autoAnswerTimer->start();
+}
+
+void SipCall::cancelAutoAnswer()
+{
+    if (m_autoAnswerTimer) {
+        m_autoAnswerTimer->stop();
+        m_autoAnswerTimer->deleteLater();
+        m_autoAnswerTimer = nullptr;
+        LOG_INFO("Auto-answer cancelled");
+    }
+}

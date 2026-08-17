@@ -1,0 +1,14 @@
+-rootPath
+/Users/caoliang1918/git/voice9-phone
+-cmake-output
+-output-file
+/Users/caoliang1918/git/voice9-phone/build/.qt/qml_imports/Voice9Phone_conf.cmake
+-importPath
+/Users/caoliang1918/git/voice9-phone/build
+-importPath
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone
+-importPath
+/opt/homebrew/share/qt/qml
+-qrcFiles
+/Users/caoliang1918/git/voice9-phone/build/.qt/rcc/qmake_Voice9Phone.qrc
+/Users/caoliang1918/git/voice9-phone/build/.qt/rcc/Voice9Phone_raw_qml_0.qrc

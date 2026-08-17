@@ -1,0 +1,92 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include "pjsua2_compat.h"
+
+/**
+ * @brief SIP 账户管理
+ *
+ * 继承 pjsua2::Account，处理 SIP 注册和账户状态管理。
+ * 支持多账户注册。
+ */
+class SipAccount : public QObject, public pjsua2::Account
+{
+    Q_OBJECT
+
+public:
+    enum class RegState {
+        Unregistered,
+        Registering,
+        Registered,
+        RegistrationFailed
+    };
+    Q_ENUM(RegState)
+
+    explicit SipAccount(QObject* parent = nullptr);
+    ~SipAccount() override;
+
+    /**
+     * @brief 配置并注册 SIP 账户
+     * @param server   SIP 服务器地址
+     * @param port     SIP 服务器端口
+     * @param username 用户名
+     * @param password 密码
+     * @param domain   SIP 域
+     * @param transport 传输协议 (UDP/TCP/TLS)
+     * @return 是否成功发起注册
+     */
+    bool configure(const QString& server, int port,
+                   const QString& username, const QString& password,
+                   const QString& domain, const QString& transport = "UDP");
+
+    /**
+     * @brief 注销账户
+     */
+    void unregister();
+
+    /**
+     * @brief 当前注册状态
+     */
+    RegState regState() const { return m_regState; }
+
+    /**
+     * @brief 注册状态描述文本
+     */
+    QString regStateText() const;
+
+    /**
+     * @brief SIP URI
+     */
+    QString sipUri() const { return m_sipUri; }
+
+    // ─── pjsua2::Account 回调 ────────────────────────────────────────────────
+
+    /**
+     * @brief 注册状态变更回调
+     */
+    void onRegState(pjsua2::OnRegStateParam& prm) override;
+
+    /**
+     * @brief 来电回调
+     */
+    void onIncomingCall(pjsua2::OnIncomingCallParam& prm) override;
+
+    /**
+     * @brief 即时消息回调
+     */
+    void onInstantMessage(pjsua2::OnInstantMessageParam& prm) override;
+
+signals:
+    void regStateChanged();
+    void incomingCall(int callId, const QString& fromNumber, const QString& fromName);
+
+private:
+    void setRegState(RegState state);
+
+    QObject* m_parent = nullptr;
+    RegState m_regState = RegState::Unregistered;
+    QString m_sipUri;
+    QString m_server;
+    QString m_username;
+};

@@ -1,0 +1,407 @@
+#include "CallManager.h"
+#include "SipAccount.h"
+#include "SipEndpoint.h"
+#include "config/AppConfig.h"
+#include "utils/Logger.h"
+
+CallManager::CallManager(QObject* parent)
+    : QObject(parent)
+{
+    // 通话计时由 PJSIP 事件轮询驱动（与信令回调同源，稳定可靠）
+    QObject::connect(&SipEndpoint::instance(), &SipEndpoint::eventsProcessed, [this]() {
+        if (m_activeCall) {
+            m_activeCall->tickDuration(10);
+        }
+    });
+
+    // 收到 FreeSWITCH 的 NOTIFY Event: talk 通知时，自动接听振铃中的来电
+    QObject::connect(&SipEndpoint::instance(), &SipEndpoint::notifyReceived,
+                     [this](const QString& event) {
+        if (event != "talk") {
+            return;
+        }
+        if (m_activeCall &&
+            m_activeCall->direction() == SipCall::CallDirection::Incoming &&
+            m_activeCall->callState() == SipCall::CallState::Ringing) {
+            LOG_INFO("NOTIFY talk received, auto-answering ringing call");
+            m_activeCall->answerCall();
+        } else {
+            LOG_INFO("NOTIFY talk received, but no ringing call to answer");
+        }
+    });
+}
+
+CallManager::~CallManager()
+{
+    // 清理所有通话
+    for (auto* call : m_callPool) {
+        try {
+            if (call->getId() != PJSUA_INVALID_ID) {
+                pjsua2::CallOpParam prm;
+                call->hangup(prm);
+            }
+        } catch (...) {}
+        delete call;
+    }
+    m_callPool.clear();
+}
+
+CallManager& CallManager::instance()
+{
+    static CallManager inst;
+    return inst;
+}
+
+void CallManager::setAccount(SipAccount* account)
+{
+    m_account = account;
+}
+
+// ─── 通话操作 ────────────────────────────────────────────────────────────────
+
+void CallManager::makeCall(const QString& number)
+{
+    if (!m_account) {
+        LOG_ERROR("No SIP account configured");
+        return;
+    }
+
+    if (m_activeCall) {
+        LOG_WARNING("Already in a call, cannot make a new one");
+        return;
+    }
+
+    auto* call = new SipCall(*m_account);
+    call->setDirection(SipCall::CallDirection::Outgoing);
+    call->setRemoteNumber(number);
+    m_callPool.append(call);
+
+    // 连接信号
+    QObject::connect(call, &SipCall::stateChanged, [this, call]() {
+        if (call->callState() == SipCall::CallState::Disconnected) {
+            // 清理已断开的通话
+        }
+        emit callStateChanged();
+    });
+    QObject::connect(call, &SipCall::durationUpdated, [this]() {
+        emit callDurationChanged();
+    });
+
+    setActiveCall(call);
+
+    if (!call->makeCall(number)) {
+        // 呼叫发起失败，清理未建立的通话对象，避免 UI 停留在通话界面
+        setActiveCall(nullptr);
+        m_callPool.removeOne(call);
+        call->deleteLater();
+        LOG_ERROR("Failed to initiate outgoing call to: " + number);
+        emit callStateChanged();
+        return;
+    }
+
+    LOG_INFO("Outgoing call initiated to: " + number);
+}
+
+void CallManager::answerCall()
+{
+    if (!m_activeCall) {
+        LOG_WARNING("No active call to answer");
+        return;
+    }
+
+    m_activeCall->answerCall();
+}
+
+void CallManager::hangupCall()
+{
+    if (!m_activeCall) {
+        LOG_WARNING("No active call to hangup");
+        return;
+    }
+
+    m_activeCall->hangupCall();
+}
+
+void CallManager::transferCall(const QString& target)
+{
+    if (!m_activeCall) {
+        LOG_WARNING("No active call to transfer");
+        return;
+    }
+
+    m_activeCall->transferCall(target);
+}
+
+void CallManager::holdCall()
+{
+    if (!m_activeCall) {
+        return;
+    }
+
+    m_activeCall->holdCall();
+}
+
+void CallManager::resumeCall()
+{
+    if (!m_activeCall) {
+        return;
+    }
+
+    m_activeCall->resumeCall();
+}
+
+void CallManager::muteAudio(bool mute)
+{
+    if (!m_activeCall) {
+        return;
+    }
+
+    m_activeCall->muteAudio(mute);
+    emit callStateChanged();
+}
+
+void CallManager::muteVideo(bool mute)
+{
+    if (!m_activeCall) {
+        return;
+    }
+
+    m_activeCall->muteVideo(mute);
+    emit callStateChanged();
+}
+
+void CallManager::sendDtmf(const QString& digits)
+{
+    if (!m_activeCall) {
+        return;
+    }
+
+    m_activeCall->sendDtmf(digits);
+}
+
+// ─── 状态查询 ────────────────────────────────────────────────────────────────
+
+bool CallManager::isIncoming() const
+{
+    return m_activeCall && m_activeCall->direction() == SipCall::CallDirection::Incoming;
+}
+
+bool CallManager::isRinging() const
+{
+    return m_activeCall && m_activeCall->callState() == SipCall::CallState::Ringing;
+}
+
+QString CallManager::remoteNumber() const
+{
+    return m_activeCall ? m_activeCall->remoteNumber() : QString();
+}
+
+QString CallManager::remoteName() const
+{
+    return m_activeCall ? m_activeCall->remoteName() : QString();
+}
+
+int CallManager::callDuration() const
+{
+    return m_activeCall ? m_activeCall->durationSeconds() : 0;
+}
+
+bool CallManager::isOnHold() const
+{
+    return m_activeCall && m_activeCall->isOnHold();
+}
+
+bool CallManager::isAudioMuted() const
+{
+    return m_activeCall && m_activeCall->isAudioMuted();
+}
+
+bool CallManager::isVideoMuted() const
+{
+    return m_activeCall && m_activeCall->isVideoMuted();
+}
+
+bool CallManager::autoAnswering() const
+{
+    return m_activeCall && m_activeCall->isAutoAnswering();
+}
+
+QString CallManager::callStateText() const
+{
+    if (!m_activeCall) {
+        return "空闲";
+    }
+
+    switch (m_activeCall->callState()) {
+    case SipCall::CallState::Calling:      return "正在呼叫...";
+    case SipCall::CallState::Ringing:      return "来电振铃...";
+    case SipCall::CallState::Connecting:   return "正在连接...";
+    case SipCall::CallState::Connected:    return "通话中";
+    case SipCall::CallState::OnHold:       return "保持中";
+    case SipCall::CallState::Transferring: return "转接中...";
+    case SipCall::CallState::Disconnecting: return "正在挂断...";
+    case SipCall::CallState::Disconnected: return "已挂断";
+    default: return "空闲";
+    }
+}
+
+// ─── 通话记录 ────────────────────────────────────────────────────────────────
+
+void CallManager::clearCallHistory()
+{
+    m_callHistory.clear();
+    emit callHistoryChanged();
+}
+
+void CallManager::handleIncomingCall(int callId)
+{
+    if (!m_account) {
+        LOG_ERROR("No SIP account for incoming call");
+        return;
+    }
+
+    if (m_activeCall) {
+        LOG_WARNING("Already in a call, rejecting incoming call (busy)");
+        // 忙线拒接：临时包装该 call id 后以 486 Busy 应答
+        try {
+            pjsua2::Call busyCall(*m_account, callId);
+            pjsua2::CallOpParam prm;
+            prm.statusCode = PJSIP_SC_BUSY_HERE;
+            busyCall.hangup(prm);
+        } catch (const pjsua2::Error& err) {
+            LOG_ERROR("Failed to reject incoming call: " + QString::fromStdString(err.reason));
+        }
+        return;
+    }
+
+    // 创建新的 SipCall 对象（直接用 callId 包装，避免双重包装）
+    auto* call = new SipCall(*m_account, callId);
+    call->setDirection(SipCall::CallDirection::Incoming);
+
+    // 解析来电号码
+    QString fromNumber;
+    try {
+        pjsua2::CallInfo ci = call->getInfo();
+        fromNumber = QString::fromStdString(ci.remoteUri);
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to get incoming call info: " + QString::fromStdString(err.reason));
+    }
+
+    if (fromNumber.contains("<sip:")) {
+        int start = fromNumber.indexOf("<sip:") + 5;
+        int end = fromNumber.indexOf(">", start);
+        if (end > start) {
+            fromNumber = fromNumber.mid(start, end - start);
+        }
+    }
+    if (fromNumber.startsWith("sip:")) {
+        fromNumber = fromNumber.mid(4);
+    }
+    int atPos = fromNumber.indexOf("@");
+    if (atPos > 0) {
+        fromNumber = fromNumber.left(atPos);
+    }
+
+    call->setRemoteNumber(fromNumber);
+    call->setRemoteName(fromNumber);
+    call->setRinging();
+    // 向主叫回复 180 Ringing（PJSIP 不会自动发送，需应用主动调用）
+    call->sendRinging();
+    m_callPool.append(call);
+
+    LOG_INFO("Incoming call from: " + fromNumber);
+
+    // 连接信号
+    QObject::connect(call, &SipCall::stateChanged, [this]() {
+        emit callStateChanged();
+    });
+    QObject::connect(call, &SipCall::durationUpdated, [this]() {
+        emit callDurationChanged();
+    });
+
+    setActiveCall(call);
+
+    // 处理自动应答
+    if (AppConfig::instance().autoAnswerEnabled()) {
+        LOG_INFO("Auto-answer enabled for incoming call");
+        // SipCall 内部会处理自动应答定时器
+        call->startAutoAnswer();
+    }
+
+    emit incomingCallReceived(fromNumber, fromNumber);
+    emit activeCallChanged();
+}
+
+void CallManager::onCallEnded(int callId, const QString& number, int duration)
+{
+    // 确定通话方向
+    QString direction = "missed";
+    if (m_activeCall) {
+        if (m_activeCall->direction() == SipCall::CallDirection::Outgoing) {
+            direction = "outgoing";
+        } else {
+            direction = duration > 0 ? "incoming" : "missed";
+        }
+    }
+
+    addCallHistory(number, number, direction, duration);
+    emit callEnded(number, duration);
+
+    // 清理活跃通话
+    setActiveCall(nullptr);
+
+    // 从池中移除并清理
+    // 注意：本函数在 PJSIP 同步回调栈中被调用（hangup/回调 → onCallState → 这里），
+    // 直接 delete 会销毁栈上方的 SipCall 对象，必须延迟删除
+    for (int i = m_callPool.size() - 1; i >= 0; --i) {
+        if (m_callPool[i]->getId() == callId ||
+            m_callPool[i]->callState() == SipCall::CallState::Disconnected) {
+            m_callPool[i]->deleteLater();
+            m_callPool.removeAt(i);
+        }
+    }
+
+    emit activeCallChanged();
+}
+
+// ─── 私有方法 ────────────────────────────────────────────────────────────────
+
+void CallManager::setActiveCall(SipCall* call)
+{
+    m_activeCall = call;
+    emit activeCallChanged();
+    // 活跃通话切换后，依赖它的属性读取值已变化，
+    // 需显式通知，否则 QML 端会因值未变而不重新读取（显示上一通的残留时长/状态）
+    emit callDurationChanged();
+    emit callStateChanged();
+}
+
+void CallManager::addCallHistory(const QString& number, const QString& name,
+                                  const QString& direction, int duration)
+{
+    CallHistoryEntry entry;
+    entry.number = number;
+    entry.name = name.isEmpty() ? number : name;
+    entry.direction = direction;
+    entry.timestamp = QDateTime::currentDateTime();
+    entry.durationSeconds = duration;
+
+    m_callHistory.prepend(entry);
+
+    // 限制历史记录数量
+    if (m_callHistory.size() > 100) {
+        m_callHistory.removeLast();
+    }
+
+    emit callHistoryChanged();
+}
+
+SipCall* CallManager::findCall(int callId) const
+{
+    for (auto* call : m_callPool) {
+        if (call->getId() == callId) {
+            return call;
+        }
+    }
+    return nullptr;
+}

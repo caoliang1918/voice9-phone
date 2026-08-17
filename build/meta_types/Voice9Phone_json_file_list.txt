@@ -1,0 +1,12 @@
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../6DQYUKT47J/moc_AppConfig.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../D3ZB5EWQDM/moc_CallManager.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../D3ZB5EWQDM/moc_SipAccount.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../D3ZB5EWQDM/moc_SipCall.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../D3ZB5EWQDM/moc_SipEndpoint.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../ISMKEKEPX5/moc_Application.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../J6PSKMGISE/moc_CallHistoryModel.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../J6PSKMGISE/moc_ContactsModel.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../SVT5AJZPWX/moc_AudioDeviceManager.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../SVT5AJZPWX/moc_MediaController.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../SVT5AJZPWX/moc_VideoDeviceManager.cpp.json
+/Users/caoliang1918/git/voice9-phone/build/Voice9Phone_autogen/include/../VSCBVMNR7M/moc_Logger.cpp.json

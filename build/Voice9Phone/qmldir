@@ -1,0 +1,16 @@
+module Voice9Phone
+typeinfo Voice9Phone.qmltypes
+prefer :/qt/qml/Voice9Phone/
+App 1.0 src/ui/qml/App.qml
+DialerView 1.0 src/ui/qml/DialerView.qml
+CallView 1.0 src/ui/qml/CallView.qml
+ContactsView 1.0 src/ui/qml/ContactsView.qml
+HistoryView 1.0 src/ui/qml/HistoryView.qml
+SettingsView 1.0 src/ui/qml/SettingsView.qml
+CallStatusBar 1.0 src/ui/qml/components/CallStatusBar.qml
+VideoPreview 1.0 src/ui/qml/components/VideoPreview.qml
+NumberPad 1.0 src/ui/qml/components/NumberPad.qml
+NavButton 1.0 src/ui/qml/components/NavButton.qml
+CallActionButton 1.0 src/ui/qml/components/CallActionButton.qml
+depends QtQuick
+

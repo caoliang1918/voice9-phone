@@ -1,0 +1,260 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+Item {
+    id: settingsView
+
+    Flickable {
+        anchors.fill: parent
+        contentHeight: settingsColumn.height + 32
+        clip: true
+
+        ColumnLayout {
+            id: settingsColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 16
+            spacing: 20
+
+            Label {
+                text: "设置"
+                font.pixelSize: 24
+                font.bold: true
+            }
+
+            // ─── SIP 账户设置 ─────────────────────────────────────────────
+            GroupBox {
+                title: "SIP 账户"
+                Layout.fillWidth: true
+
+                GridLayout {
+                    columns: 2
+                    columnSpacing: 16
+                    rowSpacing: 12
+                    anchors.fill: parent
+
+                    Label { text: "服务器:" }
+                    TextField {
+                        Layout.fillWidth: true
+                        text: appConfig.sipServer
+                        placeholderText: "sip.example.com"
+                        onEditingFinished: appConfig.sipServer = text
+                    }
+
+                    Label { text: "端口:" }
+                    TextField {
+                        Layout.fillWidth: true
+                        text: appConfig.sipPort
+                        placeholderText: "5060"
+                        inputMethodHints: Qt.ImhDigitsOnly
+                        onEditingFinished: appConfig.sipPort = parseInt(text)
+                    }
+
+                    Label { text: "用户名:" }
+                    TextField {
+                        Layout.fillWidth: true
+                        text: appConfig.sipUsername
+                        placeholderText: "username"
+                        onEditingFinished: appConfig.sipUsername = text
+                    }
+
+                    Label { text: "密码:" }
+                    TextField {
+                        Layout.fillWidth: true
+                        text: appConfig.sipPassword
+                        placeholderText: "password"
+                        echoMode: TextInput.Password
+                        onEditingFinished: appConfig.sipPassword = text
+                    }
+
+                    Label { text: "域:" }
+                    TextField {
+                        Layout.fillWidth: true
+                        text: appConfig.sipDomain
+                        placeholderText: "example.com"
+                        onEditingFinished: appConfig.sipDomain = text
+                    }
+
+                    Label { text: "传输协议:" }
+                    ComboBox {
+                        Layout.fillWidth: true
+                        model: ["UDP", "TCP", "TLS"]
+                        currentIndex: find(appConfig.transport)
+                        onActivated: appConfig.transport = currentText
+                    }
+                }
+            }
+
+            // 注册/注销按钮
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: 16
+
+                Button {
+                    text: app.sipRegistered ? "已注册" : "注册"
+                    enabled: !app.sipRegistered && appConfig.sipServer !== "" && appConfig.sipUsername !== ""
+                    Material.background: Material.Green
+                    onClicked: app.registerSipAccount()
+                }
+
+                Button {
+                    text: "注销"
+                    enabled: app.sipRegistered
+                    Material.background: Material.Red
+                    flat: true
+                    onClicked: app.unregisterSipAccount()
+                }
+
+                Button {
+                    text: "重新连接"
+                    enabled: app.sipRegistered
+                    flat: true
+                    onClicked: app.reconnectSipAccount()
+                }
+            }
+
+            // ─── 自动应答设置 ─────────────────────────────────────────────
+            GroupBox {
+                title: "自动应答"
+                Layout.fillWidth: true
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 12
+
+                    RowLayout {
+                        Label {
+                            text: "启用自动应答"
+                            Layout.fillWidth: true
+                        }
+                        Switch {
+                            checked: appConfig.autoAnswerEnabled
+                            onToggled: appConfig.autoAnswerEnabled = checked
+                        }
+                    }
+
+                    RowLayout {
+                        enabled: appConfig.autoAnswerEnabled
+                        Label {
+                            text: "应答延迟 (秒):"
+                            Layout.fillWidth: true
+                        }
+                        SpinBox {
+                            from: 1
+                            to: 30
+                            value: appConfig.autoAnswerDelay
+                            onValueModified: appConfig.autoAnswerDelay = value
+                        }
+                    }
+                }
+            }
+
+            // ─── 音频设备设置 ─────────────────────────────────────────────
+            GroupBox {
+                title: "音频设备"
+                Layout.fillWidth: true
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 12
+
+                    RowLayout {
+                        Label {
+                            text: "麦克风:"
+                            Layout.preferredWidth: 100
+                        }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            model: audioDeviceManager.captureDevices
+                            currentIndex: audioDeviceManager.currentCaptureDevice
+                            onActivated: audioDeviceManager.setCaptureDevice(index)
+                        }
+                    }
+
+                    RowLayout {
+                        Label {
+                            text: "扬声器:"
+                            Layout.preferredWidth: 100
+                        }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            model: audioDeviceManager.playbackDevices
+                            currentIndex: audioDeviceManager.currentPlaybackDevice
+                            onActivated: audioDeviceManager.setPlaybackDevice(index)
+                        }
+                    }
+                }
+            }
+
+            // ─── 视频设备设置 ─────────────────────────────────────────────
+            GroupBox {
+                title: "视频设备"
+                Layout.fillWidth: true
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 12
+
+                    RowLayout {
+                        Label {
+                            text: "摄像头:"
+                            Layout.preferredWidth: 100
+                        }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            model: videoDeviceManager.cameraDevices
+                            currentIndex: videoDeviceManager.currentCameraDevice
+                            onActivated: videoDeviceManager.setCameraDevice(index)
+                        }
+                    }
+                }
+            }
+
+            // ─── 编解码器设置 ─────────────────────────────────────────────
+            GroupBox {
+                title: "编解码器"
+                Layout.fillWidth: true
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 12
+
+                    RowLayout {
+                        Label {
+                            text: "G.729 (音频)"
+                            Layout.fillWidth: true
+                        }
+                        Switch {
+                            checked: appConfig.enableG729
+                            onToggled: appConfig.enableG729 = checked
+                        }
+                    }
+
+                    RowLayout {
+                        Label {
+                            text: "H.264 (视频)"
+                            Layout.fillWidth: true
+                        }
+                        Switch {
+                            checked: appConfig.enableH264
+                            onToggled: appConfig.enableH264 = checked
+                        }
+                    }
+                }
+            }
+
+            // ─── 保存按钮 ─────────────────────────────────────────────────
+            Button {
+                text: "保存设置"
+                Layout.alignment: Qt.AlignHCenter
+                Material.background: Material.accent
+                onClicked: appConfig.save()
+            }
+
+            Item { Layout.preferredHeight: 20 }
+        }
+    }
+}

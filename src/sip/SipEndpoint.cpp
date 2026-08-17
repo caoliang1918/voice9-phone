@@ -1,0 +1,248 @@
+#include "SipEndpoint.h"
+#include "utils/Logger.h"
+
+#include <pjsip/sip_endpoint.h>
+#include <pjsip/sip_msg.h>
+#include <pjsip/sip_transaction.h>
+#include <pjsip/sip_util.h>
+#include <pjsua-lib/pjsua.h>
+
+// 自定义模块：拦截 PJSIP 内置 dialog usage 不处理的 NOTIFY 请求
+// （否则 pjsua 会自动回复 500 Unhandled by dialog usages）。
+// 优先级设在事务层之后、UA/dialog usage 层之前，确保先于默认 500 逻辑收到请求。
+static char s_notifyModuleName[] = "mod-voice9-notify";
+static pjsip_module s_notifyModule;
+
+static pj_bool_t voice9NotifyOnRxRequest(pjsip_rx_data* rdata)
+{
+    return SipEndpoint::instance().handleRawRxRequest(rdata);
+}
+
+SipEndpoint::SipEndpoint(QObject* parent)
+    : QObject(parent)
+{
+}
+
+SipEndpoint::~SipEndpoint()
+{
+    shutdown();
+}
+
+SipEndpoint& SipEndpoint::instance()
+{
+    static SipEndpoint inst;
+    return inst;
+}
+
+bool SipEndpoint::initialize()
+{
+    if (m_initialized) {
+        return true;
+    }
+
+    try {
+        m_endpoint = std::make_unique<pjsua2::Endpoint>();
+
+        // 创建 Endpoint 实例 (pjsua2 使用 create 工厂方法)
+        m_endpoint->libCreate();
+
+        // 配置 Endpoint 参数（传输层在下方通过 transportCreate 单独创建）
+        pjsua2::EpConfig epConfig;
+
+        // 日志配置 - 使用 PJSIP 内置日志（排查信令问题时可临时调到 5 输出完整报文）
+        epConfig.logConfig.level = 3;
+        epConfig.logConfig.consoleLevel = 2;
+
+        // 媒体配置
+        epConfig.medConfig.clockRate = 8000;          // 默认采样率
+        epConfig.medConfig.audioFramePtime = 20;      // 帧时长 (ms)
+        epConfig.medConfig.noVad = false;             // 启用 VAD
+        epConfig.medConfig.ecOptions = 0;             // 回声消除选项
+        epConfig.medConfig.ecTailLen = 200;           // 回声消除尾长 (ms)
+
+        // 用户代理字符串
+        epConfig.uaConfig.userAgent = "Voice9Phone/1.0";
+
+        // 所有 PJSIP 事件/回调只在主线程处理，由下方 QTimer 轮询驱动，
+        // 保证回调中操作 QObject（如 QTimer、信号）的线程安全性
+        epConfig.uaConfig.mainThreadOnly = true;
+
+        // 应用配置
+        m_endpoint->libInit(epConfig);
+
+        // 启动传输层
+        pjsua2::TransportConfig tportCfg;
+        tportCfg.port = 5060;
+        tportCfg.portRange = 100;
+        m_udpTransportId = m_endpoint->transportCreate(PJSIP_TRANSPORT_UDP, tportCfg);
+
+        // 也创建 TCP 传输
+        tportCfg.port = 5060;
+        m_tcpTransportId = m_endpoint->transportCreate(PJSIP_TRANSPORT_TCP, tportCfg);
+
+        // 启动库
+        m_endpoint->libStart();
+
+        // 注册自定义模块处理 NOTIFY（pjsua 默认只处理已有订阅关系的 NOTIFY，
+        // 其他 NOTIFY 会被回复 500 Unhandled by dialog usages）
+        if (!m_notifyModuleRegistered) {
+            pj_bzero(&s_notifyModule, sizeof(s_notifyModule));
+            s_notifyModule.name = pj_str(s_notifyModuleName);
+            s_notifyModule.id = -1;
+            s_notifyModule.priority = PJSIP_MOD_PRIORITY_TSX_LAYER + 1;
+            s_notifyModule.on_rx_request = &voice9NotifyOnRxRequest;
+            pj_status_t status = pjsip_endpt_register_module(
+                pjsua_get_pjsip_endpt(), &s_notifyModule);
+            if (status == PJ_SUCCESS) {
+                m_notifyModuleRegistered = true;
+            } else {
+                LOG_ERROR("Failed to register NOTIFY handler module, status: "
+                          + QString::number(status));
+            }
+        }
+
+        // 在 Qt 主线程定期轮询 PJSIP 事件（SIP 信令、媒体、回调分发）
+        m_pollTimer = new QTimer(this);
+        m_pollTimer->setInterval(10);
+        QObject::connect(m_pollTimer, &QTimer::timeout, [this]() {
+            if (m_endpoint) {
+                m_endpoint->libHandleEvents(10);
+                emit eventsProcessed();
+            }
+        });
+        m_pollTimer->start();
+
+        m_initialized = true;
+        emit initializedChanged();
+
+        LOG_INFO("PJSIP endpoint initialized successfully");
+        return true;
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to initialize PJSIP: " + QString::fromStdString(err.reason));
+        return false;
+    }
+}
+
+void SipEndpoint::shutdown()
+{
+    if (!m_initialized) {
+        return;
+    }
+
+    try {
+        if (m_pollTimer) {
+            m_pollTimer->stop();
+            delete m_pollTimer;
+            m_pollTimer = nullptr;
+        }
+        if (m_endpoint) {
+            if (m_notifyModuleRegistered) {
+                pjsip_endpt_unregister_module(pjsua_get_pjsip_endpt(),
+                                              &s_notifyModule);
+                m_notifyModuleRegistered = false;
+            }
+            m_endpoint->libDestroy();
+            m_endpoint.reset();
+        }
+        m_initialized = false;
+        emit initializedChanged();
+        LOG_INFO("PJSIP endpoint shut down");
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Error during PJSIP shutdown: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipEndpoint::configureCodecs(bool enableG729, bool enableH264)
+{
+    if (!m_initialized) {
+        return;
+    }
+
+    try {
+        // 获取所有编解码器
+        pjsua2::CodecInfoVector2 codecs = m_endpoint->codecEnum2();
+
+        for (const auto& codec : codecs) {
+            std::string codecId = codec.codecId;
+            int priority = 0; // 默认禁用
+
+            // 音频编解码器
+            if (codecId.find("G729") != std::string::npos) {
+                priority = enableG729 ? 255 : 0;
+            } else if (codecId.find("PCMU") != std::string::npos) {
+                priority = 200; // G.711u 始终启用作为备选
+            } else if (codecId.find("PCMA") != std::string::npos) {
+                priority = 190; // G.711a 始终启用作为备选
+            }
+            // 视频编解码器
+            else if (codecId.find("H264") != std::string::npos) {
+                priority = enableH264 ? 255 : 0;
+            }
+
+            m_endpoint->codecSetPriority(codecId, priority);
+        }
+
+        LOG_INFO(QString("Codecs configured - G.729: %1, H.264: %2")
+                     .arg(enableG729 ? "enabled" : "disabled")
+                     .arg(enableH264 ? "enabled" : "disabled"));
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to configure codecs: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipEndpoint::configureNat(const QString& stunServer)
+{
+    if (!m_initialized || stunServer.isEmpty()) {
+        return;
+    }
+
+    // STUN 服务器需要在 Endpoint 初始化前通过 UaConfig.stunServer 配置，
+    // 运行中调用仅记录日志
+    LOG_INFO("STUN server configured: " + stunServer);
+}
+
+pj_bool_t SipEndpoint::handleRawRxRequest(pjsip_rx_data* rdata)
+{
+    if (!rdata || !rdata->msg_info.msg) {
+        return PJ_FALSE;
+    }
+
+    pjsip_msg* msg = rdata->msg_info.msg;
+    if (msg->type != PJSIP_REQUEST_MSG) {
+        return PJ_FALSE;
+    }
+    // NOTIFY 不在 pjsip_method_e 标准枚举中，解析为 OTHER + 方法名字符串
+    if (msg->line.req.method.id != PJSIP_OTHER_METHOD ||
+        pj_stricmp2(&msg->line.req.method.name, "NOTIFY") != 0) {
+        return PJ_FALSE; // 非 NOTIFY 请求继续交给后续模块处理
+    }
+
+    // 解析 Event 头（非标准头，解析为 generic string hdr，如 Event: talk）
+    QString event;
+    static pj_str_t EVENT_NAME = pj_str(const_cast<char*>("Event"));
+    pjsip_generic_string_hdr* evHdr = static_cast<pjsip_generic_string_hdr*>(
+        pjsip_msg_find_hdr_by_name(msg, &EVENT_NAME, nullptr));
+    if (evHdr) {
+        event = QString::fromUtf8(evHdr->hvalue.ptr, evHdr->hvalue.slen);
+    }
+
+    // 回复 200 OK（拦截后若不应答，dialog usage 层会回 500）
+    pjsip_endpoint* endpt = pjsua_get_pjsip_endpt();
+    pjsip_tx_data* tdata = nullptr;
+    if (pjsip_endpt_create_response(endpt, rdata, PJSIP_SC_OK, nullptr,
+                                    &tdata) == PJ_SUCCESS && tdata) {
+        pjsip_transaction* tsx = pjsip_rdata_get_tsx(rdata);
+        if (tsx) {
+            pjsip_tsx_send_msg(tsx, tdata);
+        } else {
+            pjsip_endpt_send_response2(endpt, rdata, tdata, nullptr, nullptr);
+        }
+    }
+
+    LOG_INFO("Received NOTIFY (Event: " + (event.isEmpty() ? "-" : event)
+             + "), responded 200 OK");
+    emit notifyReceived(event);
+    return PJ_TRUE; // 已处理，不再继续分发
+}

@@ -1,0 +1,45 @@
+{
+    "classes": [
+        {
+            "className": "SipCall",
+            "lineNumber": 15,
+            "object": true,
+            "qualifiedClassName": "SipCall",
+            "signals": [
+                {
+                    "access": "public",
+                    "index": 0,
+                    "lineNumber": 134,
+                    "name": "stateChanged",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 1,
+                    "lineNumber": 135,
+                    "name": "mediaStateChanged",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 2,
+                    "lineNumber": 136,
+                    "name": "durationUpdated",
+                    "returnType": "void"
+                }
+            ],
+            "superClasses": [
+                {
+                    "access": "public",
+                    "name": "QObject"
+                },
+                {
+                    "access": "public",
+                    "name": "pjsua2::Call"
+                }
+            ]
+        }
+    ],
+    "inputFile": "SipCall.h",
+    "outputRevision": 69
+}

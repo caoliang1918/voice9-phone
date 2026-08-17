@@ -1,0 +1,157 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include "pjsua2_compat.h"
+
+/**
+ * @brief SIP 通话会话管理
+ *
+ * 继承 pjsua2::Call，管理单个通话的完整生命周期。
+ * 支持呼叫、接听、挂断、转接、保持、静音等操作。
+ * 包含自动应答逻辑。
+ */
+class SipCall : public QObject, public pjsua2::Call
+{
+    Q_OBJECT
+
+public:
+    enum class CallDirection {
+        Incoming,
+        Outgoing
+    };
+
+    enum class CallState {
+        Idle,
+        Calling,        // 正在呼叫（外呼）
+        Ringing,        // 来电振铃
+        Connecting,     // 正在连接
+        Connected,      // 通话中
+        OnHold,         // 保持中
+        Transferring,   // 转接中
+        Disconnecting,  // 正在挂断
+        Disconnected    // 已挂断
+    };
+
+    explicit SipCall(pjsua2::Account& acc, int callId = PJSUA_INVALID_ID);
+    ~SipCall() override;
+
+    // ─── 通话操作 ────────────────────────────────────────────────────────────
+
+    /**
+     * @brief 发起外呼
+     * @param destination 目标号码或 SIP URI
+     */
+    bool makeCall(const QString& destination);
+
+    /**
+     * @brief 接听来电
+     */
+    void answerCall();
+
+    /**
+     * @brief 挂断通话
+     */
+    void hangupCall();
+
+    /**
+     * @brief 盲转接到目标号码
+     * @param target 转接目标号码
+     */
+    void transferCall(const QString& target);
+
+    /**
+     * @brief 保持通话
+     */
+    void holdCall();
+
+    /**
+     * @brief 恢复通话
+     */
+    void resumeCall();
+
+    /**
+     * @brief 静音/取消静音音频
+     */
+    void muteAudio(bool mute);
+
+    /**
+     * @brief 静音/取消静音视频
+     */
+    void muteVideo(bool mute);
+
+    /**
+     * @brief 发送 DTMF 信号
+     */
+    void sendDtmf(const QString& digits);
+
+    // ─── 状态查询 ────────────────────────────────────────────────────────────
+
+    CallState callState() const { return m_callState; }
+    CallDirection direction() const { return m_direction; }
+    QString remoteNumber() const { return m_remoteNumber; }
+    QString remoteName() const { return m_remoteName; }
+    int durationSeconds() const { return m_durationSeconds; }
+    bool isAudioMuted() const { return m_audioMuted; }
+    bool isVideoMuted() const { return m_videoMuted; }
+    bool isOnHold() const { return m_callState == CallState::OnHold; }
+    bool isAutoAnswering() const { return m_autoAnswerTimer != nullptr; }
+
+    void setDirection(CallDirection dir) { m_direction = dir; }
+    void setRemoteNumber(const QString& number) { m_remoteNumber = number; }
+    void setRemoteName(const QString& name) { m_remoteName = name; }
+
+    /**
+     * @brief 置为振铃状态（来电时由 CallManager 调用）
+     */
+    void setRinging() { setCallState(CallState::Ringing); }
+
+    /**
+     * @brief 向主叫发送 180 Ringing 响应
+     */
+    void sendRinging();
+
+    /**
+     * @brief 启动自动应答倒计时
+     */
+    void startAutoAnswer() { handleAutoAnswer(); }
+
+    // ─── pjsua2::Call 回调 ──────────────────────────────────────────────────
+
+    void onCallState(pjsua2::OnCallStateParam& prm) override;
+    void onCallMediaState(pjsua2::OnCallMediaStateParam& prm) override;
+    void onCallTransferRequest(pjsua2::OnCallTransferRequestParam& prm) override;
+    void onCallTransferStatus(pjsua2::OnCallTransferStatusParam& prm) override;
+
+    /**
+     * @brief 通话计时累加（由 SipEndpoint 事件轮询驱动）
+     * @param elapsedMs 距上次调用的经过毫秒数
+     */
+    void tickDuration(int elapsedMs);
+
+signals:
+    void stateChanged();
+    void mediaStateChanged();
+    void durationUpdated();
+
+private:
+    void setCallState(CallState state);
+    void startDurationTimer();
+    void stopDurationTimer();
+    void handleAutoAnswer();
+    void cancelAutoAnswer();
+
+    CallState m_callState = CallState::Idle;
+    CallDirection m_direction = CallDirection::Outgoing;
+    QString m_remoteNumber;
+    QString m_remoteName;
+    int m_durationSeconds = 0;
+    bool m_countDuration = false;
+    int m_durationAccumMs = 0;
+    bool m_audioMuted = false;
+    bool m_videoMuted = false;
+
+    QTimer* m_autoAnswerTimer = nullptr;
+    int m_autoAnswerCountdown = 0;
+};
