@@ -121,6 +121,7 @@ set(QML_FILES
     src/ui/qml/components/NumberPad.qml
     src/ui/qml/components/NavButton.qml
     src/ui/qml/components/CallActionButton.qml
+    src/ui/qml/components/IncomingCallPopup.qml
 )
 
 set(RESOURCES
