@@ -1,6 +1,22 @@
 <RCC>
     <qresource prefix="/">
         <file>sounds/ring.wav</file>
+        <file>sounds/dtmf/dtmf_0.wav</file>
+        <file>sounds/dtmf/dtmf_1.wav</file>
+        <file>sounds/dtmf/dtmf_2.wav</file>
+        <file>sounds/dtmf/dtmf_3.wav</file>
+        <file>sounds/dtmf/dtmf_4.wav</file>
+        <file>sounds/dtmf/dtmf_5.wav</file>
+        <file>sounds/dtmf/dtmf_6.wav</file>
+        <file>sounds/dtmf/dtmf_7.wav</file>
+        <file>sounds/dtmf/dtmf_8.wav</file>
+        <file>sounds/dtmf/dtmf_9.wav</file>
+        <file>sounds/dtmf/dtmf_A.wav</file>
+        <file>sounds/dtmf/dtmf_B.wav</file>
+        <file>sounds/dtmf/dtmf_C.wav</file>
+        <file>sounds/dtmf/dtmf_D.wav</file>
+        <file>sounds/dtmf/dtmf_star.wav</file>
+        <file>sounds/dtmf/dtmf_hash.wav</file>
         <file>icons/icon_answer.png</file>
         <file>icons/icon_hangup.png</file>
         <file>icons/icon_call.png</file>

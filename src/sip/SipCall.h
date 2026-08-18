@@ -103,7 +103,7 @@ public:
     bool isAudioMuted() const { return m_audioMuted; }
     bool isVideoMuted() const { return m_videoMuted; }
     bool isOnHold() const { return m_callState == CallState::OnHold; }
-    bool isAutoAnswering() const { return m_autoAnswerTimer != nullptr; }
+    bool isAutoAnswering() const { return m_autoAnswerPending; }
 
     // 断开原因（SIP 状态码 + 原因文本）
     int disconnectCode() const { return m_disconnectCode; }
@@ -182,8 +182,12 @@ private:
     int m_disconnectCode = 0;
     QString m_disconnectReason;
 
-    QTimer* m_autoAnswerTimer = nullptr;
     int m_autoAnswerCountdown = 0;
+
+    // 自动应答倒计时（由 PJSIP 事件轮询驱动 tickDuration 递减，
+    // mainThreadOnly 模式下独立 QTimer 不可靠）
+    bool m_autoAnswerPending = false;
+    int m_autoAnswerAccumMs = 0;
 
     // 录音
     pjsua2::AudioMediaRecorder* m_recorder = nullptr;

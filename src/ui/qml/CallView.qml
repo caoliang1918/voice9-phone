@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtMultimedia
 import Voice9Phone
 
 // 通话界面覆盖层
@@ -17,6 +18,30 @@ Rectangle {
 
     // 内联 DTMF 键盘是否展开（点击左上角九宫格按钮切换）
     property bool showKeypad: false
+
+    // DTMF 按键音：每键一个 SoundEffect 预载，按键即播（参考 Linphone）
+    Repeater {
+        id: dtmfTones
+        model: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+                "A", "B", "C", "D", "*", "#"]
+
+        SoundEffect {
+            property string key: modelData
+            source: "qrc:/sounds/dtmf/dtmf_" + (modelData === "*" ? "star"
+                                           : (modelData === "#" ? "hash" : modelData)) + ".wav"
+            volume: 0.6
+        }
+    }
+
+    function playDtmfTone(key) {
+        for (var i = 0; i < dtmfTones.count; i++) {
+            var fx = dtmfTones.itemAt(i)
+            if (fx.key === key) {
+                fx.play()
+                break
+            }
+        }
+    }
 
     // 音频统计面板是否展开（点击左上角柱状图按钮切换，参考 Linphone）
     property bool showStats: false
@@ -643,7 +668,7 @@ Rectangle {
         anchors.leftMargin: 24
         // 面板顶部对齐顶部栏底部（红线位置 y≈79）
         anchors.topMargin: 76
-        width: 236
+        width: 316
         // Rectangle 不会被子项撑高，需显式指定：内容高度 + 上下内边距
         height: keypadContent.implicitHeight + 28
         radius: 16
@@ -695,14 +720,15 @@ Rectangle {
                 }
             }
 
-            // 数字键盘：1-9 * 0 #
+            // 数字键盘：1-9 * 0 # + A-D（4×4，RFC 2833 支持 A-D）
             Grid {
-                columns: 3
+                columns: 4
                 spacing: 8
                 anchors.horizontalCenter: parent.horizontalCenter
 
                 Repeater {
-                    model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
+                    model: ["1", "2", "3", "A", "4", "5", "6", "B",
+                            "7", "8", "9", "C", "*", "0", "#", "D"]
 
                     Rectangle {
                         width: 66
@@ -725,6 +751,7 @@ Rectangle {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 callManager.sendDtmf(modelData)
+                                callView.playDtmfTone(modelData)
                                 dtmfDisplay.text += modelData
                             }
                         }
@@ -920,8 +947,15 @@ Rectangle {
     }
 
     function formatDuration(seconds) {
-        var mins = Math.floor(seconds / 60)
+        var hours = Math.floor(seconds / 3600)
+        var mins = Math.floor(seconds / 60) % 60
         var secs = seconds % 60
-        return (mins < 10 ? "0" : "") + mins + ":" + (secs < 10 ? "0" : "") + secs
+        var mm = (mins < 10 ? "0" : "") + mins
+        var ss = (secs < 10 ? "0" : "") + secs
+        // 超过 1 小时时进位显示 H:MM:SS，避免分钟数无限累加（如 329:04）
+        if (hours > 0) {
+            return hours + ":" + mm + ":" + ss
+        }
+        return mm + ":" + ss
     }
 }

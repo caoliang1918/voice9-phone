@@ -460,6 +460,21 @@ void SipCall::stopDurationTimer()
 
 void SipCall::tickDuration(int elapsedMs)
 {
+    // 自动应答倒计时：与通话计时同源，由 PJSIP 事件轮询驱动
+    //（mainThreadOnly 模式下独立 QTimer 会静默失效，不可依赖）
+    if (m_autoAnswerPending) {
+        m_autoAnswerAccumMs += elapsedMs;
+        if (m_autoAnswerAccumMs >= 1000) {
+            m_autoAnswerAccumMs %= 1000;
+            m_autoAnswerCountdown--;
+            if (m_autoAnswerCountdown <= 0) {
+                m_autoAnswerPending = false;
+                LOG_INFO("Auto-answer countdown reached, answering call");
+                answerCall();
+            }
+        }
+    }
+
     if (!m_countDuration) {
         return;
     }
@@ -482,29 +497,16 @@ void SipCall::handleAutoAnswer()
 
     int delaySec = AppConfig::instance().autoAnswerDelay();
     m_autoAnswerCountdown = delaySec;
+    m_autoAnswerAccumMs = 0;
+    m_autoAnswerPending = true;
 
     LOG_INFO("Auto-answer enabled, will answer in " + QString::number(delaySec) + " seconds");
-
-    m_autoAnswerTimer = new QTimer();
-    m_autoAnswerTimer->setInterval(1000);
-
-    QObject::connect(m_autoAnswerTimer, &QTimer::timeout, [this]() {
-        m_autoAnswerCountdown--;
-        if (m_autoAnswerCountdown <= 0) {
-            cancelAutoAnswer();
-            answerCall();
-        }
-    });
-
-    m_autoAnswerTimer->start();
 }
 
 void SipCall::cancelAutoAnswer()
 {
-    if (m_autoAnswerTimer) {
-        m_autoAnswerTimer->stop();
-        m_autoAnswerTimer->deleteLater();
-        m_autoAnswerTimer = nullptr;
+    if (m_autoAnswerPending) {
+        m_autoAnswerPending = false;
         LOG_INFO("Auto-answer cancelled");
     }
 }
