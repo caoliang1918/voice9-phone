@@ -98,6 +98,10 @@ public:
     bool isOnHold() const { return m_callState == CallState::OnHold; }
     bool isAutoAnswering() const { return m_autoAnswerTimer != nullptr; }
 
+    // 断开原因（SIP 状态码 + 原因文本）
+    int disconnectCode() const { return m_disconnectCode; }
+    QString disconnectReason() const { return m_disconnectReason; }
+
     void setDirection(CallDirection dir) { m_direction = dir; }
     void setRemoteNumber(const QString& number) { m_remoteNumber = number; }
     void setRemoteName(const QString& name) { m_remoteName = name; }
@@ -151,6 +155,9 @@ private:
     int m_durationAccumMs = 0;
     bool m_audioMuted = false;
     bool m_videoMuted = false;
+
+    int m_disconnectCode = 0;
+    QString m_disconnectReason;
 
     QTimer* m_autoAnswerTimer = nullptr;
     int m_autoAnswerCountdown = 0;

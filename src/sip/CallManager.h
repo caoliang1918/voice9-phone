@@ -103,6 +103,7 @@ signals:
     void incomingCallReceived(const QString& number, const QString& name);
     void callEnded(const QString& number, int duration);
     void autoAnswerCountdownChanged();
+    void callFailed(const QString& reason);
 
 private:
     void setActiveCall(SipCall* call);

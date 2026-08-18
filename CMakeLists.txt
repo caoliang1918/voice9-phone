@@ -203,10 +203,19 @@ qt_add_qml_module(Voice9Phone
 if(APPLE)
     set_target_properties(Voice9Phone PROPERTIES
         MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
         MACOSX_BUNDLE_BUNDLE_NAME "Voice9 Phone"
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
         MACOSX_BUNDLE_IDENTIFIER com.voice9.phone
+    )
+
+    # 构建后自动签名（保持签名身份一致，避免 macOS 重复弹出权限请求）
+    add_custom_command(TARGET Voice9Phone POST_BUILD
+        COMMAND codesign --force --sign -
+                --entitlements "${CMAKE_CURRENT_SOURCE_DIR}/Voice9Phone.entitlements"
+                "$<TARGET_BUNDLE_DIR:Voice9Phone>"
+        COMMENT "Signing Voice9Phone.app with entitlements..."
     )
 endif()
 

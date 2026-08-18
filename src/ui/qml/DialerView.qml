@@ -7,6 +7,23 @@ import Voice9Phone
 Item {
     id: dialerView
 
+    // 呼叫失败提示
+    property string errorText: ""
+
+    Connections {
+        target: callManager
+        function onCallFailed(reason) {
+            errorText = reason
+            errorTimer.restart()
+        }
+    }
+
+    Timer {
+        id: errorTimer
+        interval: 4000
+        onTriggered: dialerView.errorText = ""
+    }
+
     ColumnLayout {
         anchors.centerIn: parent
         spacing: 20
@@ -72,17 +89,55 @@ Item {
                 }
             }
 
-            // 呼叫按钮
-            RoundButton {
-                Layout.preferredWidth: 64
-                Layout.preferredHeight: 64
-                text: "\u260E"
-                font.pixelSize: 28
-                Material.background: Material.Green
+            // 呼叫按钮（圆形绿色 + 电话图标）
+            Item {
+                Layout.preferredWidth: 72
+                Layout.preferredHeight: 72
 
-                onClicked: {
-                    if (numberField.text.length > 0) {
-                        callManager.makeCall(numberField.text)
+                // 阴影效果
+                Rectangle {
+                    id: callButtonShadow
+                    anchors.centerIn: parent
+                    width: 64
+                    height: 64
+                    radius: 32
+                    color: "#4CAF50"
+                    opacity: 0.3
+                    visible: callButtonBg.visible
+                }
+
+                // 按钮背景
+                Rectangle {
+                    id: callButtonBg
+                    anchors.centerIn: parent
+                    width: 64
+                    height: 64
+                    radius: 32
+                    color: callButtonMouse.pressed ? "#388E3C" : (callButtonMouse.containsMouse ? "#66BB6A" : "#4CAF50")
+                    visible: numberField.text.length > 0
+
+                    Behavior on color { ColorAnimation { duration: 150 } }
+
+                    // 电话图标
+                    Image {
+                        anchors.centerIn: parent
+                        width: 32
+                        height: 32
+                        source: "qrc:/icons/icon_call.png"
+                        fillMode: Image.PreserveAspectFit
+                        opacity: 0.95
+                    }
+                }
+
+                MouseArea {
+                    id: callButtonMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (numberField.text.length > 0) {
+                            callManager.makeCall(numberField.text)
+                        }
                     }
                 }
             }
@@ -92,6 +147,30 @@ Item {
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
             }
+        }
+    }
+
+    // 呼叫失败提示条（底部居中，4秒后自动消失）
+    Rectangle {
+        id: errorBanner
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        width: Math.min(errorLabel.implicitWidth + 32, parent.width - 40)
+        height: 36
+        radius: 18
+        color: "#D32F2F"
+        visible: dialerView.errorText !== ""
+        opacity: visible ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 250 } }
+
+        Label {
+            id: errorLabel
+            anchors.centerIn: parent
+            text: dialerView.errorText
+            color: "white"
+            font.pixelSize: 14
+            elide: Text.ElideRight
         }
     }
 }

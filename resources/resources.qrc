@@ -3,5 +3,6 @@
         <file>sounds/ring.wav</file>
         <file>icons/icon_answer.png</file>
         <file>icons/icon_hangup.png</file>
+        <file>icons/icon_call.png</file>
     </qresource>
 </RCC>

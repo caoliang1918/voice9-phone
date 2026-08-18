@@ -63,11 +63,13 @@ void CallManager::makeCall(const QString& number)
 {
     if (!m_account) {
         LOG_ERROR("No SIP account configured");
+        emit callFailed(QStringLiteral("未配置 SIP 账户"));
         return;
     }
 
     if (m_activeCall) {
         LOG_WARNING("Already in a call, cannot make a new one");
+        emit callFailed(QStringLiteral("当前正在通话中"));
         return;
     }
 
@@ -78,9 +80,6 @@ void CallManager::makeCall(const QString& number)
 
     // 连接信号
     QObject::connect(call, &SipCall::stateChanged, [this, call]() {
-        if (call->callState() == SipCall::CallState::Disconnected) {
-            // 清理已断开的通话
-        }
         emit callStateChanged();
     });
     QObject::connect(call, &SipCall::durationUpdated, [this]() {
@@ -95,6 +94,7 @@ void CallManager::makeCall(const QString& number)
         m_callPool.removeOne(call);
         call->deleteLater();
         LOG_ERROR("Failed to initiate outgoing call to: " + number);
+        emit callFailed(QStringLiteral("呼叫发起失败，请检查网络"));
         emit callStateChanged();
         return;
     }
@@ -334,6 +334,40 @@ void CallManager::handleIncomingCall(int callId)
 
 void CallManager::onCallEnded(int callId, const QString& number, int duration)
 {
+    // 查找断开的通话对象，获取断开原因
+    SipCall* endedCall = findCall(callId);
+
+    // 外呼未接通即断开 → 通知 UI 显示失败原因
+    if (endedCall &&
+        endedCall->direction() == SipCall::CallDirection::Outgoing &&
+        duration == 0) {
+        int code = endedCall->disconnectCode();
+        QString reason = endedCall->disconnectReason();
+        QString msg;
+        if (code == 0) {
+            msg = QStringLiteral("呼叫失败，对方无响应");
+        } else if (code == 404 || code == 603) {
+            msg = QStringLiteral("号码 %1 不存在").arg(number);
+        } else if (code == 403 || code == 401) {
+            msg = QStringLiteral("呼叫被拒绝（权限不足）");
+        } else if (code == 486) {
+            msg = QStringLiteral("对方忙线中");
+        } else if (code == 488 || code == 480) {
+            msg = QStringLiteral("对方不在线或无法到达");
+        } else if (code == 503) {
+            // 503 可能附带具体原因（如 Connection refused），优先显示服务器原因
+            if (!reason.isEmpty() && reason != "Service Unavailable") {
+                msg = QStringLiteral("服务器拒绝呼叫：%1").arg(reason);
+            } else {
+                msg = QStringLiteral("服务暂时不可用");
+            }
+        } else {
+            msg = QStringLiteral("呼叫失败 (%1 %2)").arg(code).arg(reason);
+        }
+        LOG_WARNING("Outgoing call to " + number + " failed: " + msg);
+        emit callFailed(msg);
+    }
+
     // 确定通话方向
     QString direction = "missed";
     if (m_activeCall) {

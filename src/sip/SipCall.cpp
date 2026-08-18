@@ -6,16 +6,24 @@
 #include <chrono>
 
 // 根据号码构建完整 SIP URI（域名未配置时回退到服务器地址）
+// 必须携带端口和传输协议，否则 PJSIP 默认用 5060/UDP，与注册服务器不一致
 static QString buildSipUri(const QString& target)
 {
     if (target.startsWith("sip:") || target.startsWith("sips:")) {
         return target;
     }
     AppConfig& cfg = AppConfig::instance();
-    // sipServer 可能包含端口（如 host:port），提取主机部分
-    QString server = cfg.sipServer();
-    QString host = server.contains(':') ? server.left(server.lastIndexOf(':')) : server;
-    return QString("sip:%1@%2").arg(target, host);
+    QString server = cfg.sipServer();  // 如 "81.71.143.162:7480"
+    QString transport = cfg.transport(); // 如 "TCP"
+
+    // 构建目标 URI，保留端口和 transport 参数
+    QString uri = QString("sip:%1@%2").arg(target, server);
+    if (transport.compare("TCP", Qt::CaseInsensitive) == 0) {
+        uri += ";transport=tcp";
+    } else if (transport.compare("TLS", Qt::CaseInsensitive) == 0) {
+        uri += ";transport=tls";
+    }
+    return uri;
 }
 
 SipCall::SipCall(pjsua2::Account& acc, int callId)
@@ -259,6 +267,11 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
     case PJSIP_INV_STATE_DISCONNECTED:
         stopDurationTimer();
         cancelAutoAnswer();
+        // 记录断开原因（SIP 状态码 + 原因文本）
+        m_disconnectCode = ci.lastStatusCode;
+        m_disconnectReason = QString::fromStdString(ci.lastReason);
+        LOG_INFO("Call disconnected: code=" + QString::number(m_disconnectCode) +
+                 " reason=" + m_disconnectReason);
         setCallState(CallState::Disconnected);
         CallManager::instance().onCallEnded(this->getId(), m_remoteNumber, m_durationSeconds);
         break;
@@ -288,23 +301,19 @@ void SipCall::onCallMediaState(pjsua2::OnCallMediaStateParam& prm)
                     LOG_INFO("Audio routing: capture=" + QString::number(captureDev) +
                              " playback=" + QString::number(playbackDev));
 
-                    // 彻底清理所有可能的音频连接，避免本地环回
+                    // 清理旧的音频连接，避免本地环回
                     pjsua2::AudioMedia& captureMedia = adm.getCaptureDevMedia();
                     pjsua2::AudioMedia& playbackMedia = adm.getPlaybackDevMedia();
 
-                    // 停止所有可能的连接
                     try { captureMedia.stopTransmit(audMed); } catch (...) {}
                     try { audMed.stopTransmit(playbackMedia); } catch (...) {}
-                    try { captureMedia.stopTransmit(playbackMedia); } catch (...) {}  // 关键：停止 capture → playback 直连
+                    try { captureMedia.stopTransmit(playbackMedia); } catch (...) {}
                     try { playbackMedia.stopTransmit(audMed); } catch (...) {}
                     try { audMed.stopTransmit(captureMedia); } catch (...) {}
 
                     // 建立正确的连接：麦克风 → 通话音频 → 扬声器
                     captureMedia.startTransmit(audMed);
-                    LOG_INFO("Capture → Call audio media connected");
-
                     audMed.startTransmit(playbackMedia);
-                    LOG_INFO("Call audio media → Playback connected");
 
                 } catch (const pjsua2::Error& err) {
                     LOG_ERROR("Failed to setup audio routing: " + QString::fromStdString(err.reason));
