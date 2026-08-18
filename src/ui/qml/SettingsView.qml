@@ -36,21 +36,12 @@ Item {
                     rowSpacing: 12
                     anchors.fill: parent
 
-                    Label { text: "服务器:" }
+                    Label { text: "注册地址:" }
                     TextField {
                         Layout.fillWidth: true
                         text: appConfig.sipServer
-                        placeholderText: "sip.example.com"
+                        placeholderText: "sip.example.com:5060"
                         onEditingFinished: appConfig.sipServer = text
-                    }
-
-                    Label { text: "端口:" }
-                    TextField {
-                        Layout.fillWidth: true
-                        text: appConfig.sipPort
-                        placeholderText: "5060"
-                        inputMethodHints: Qt.ImhDigitsOnly
-                        onEditingFinished: appConfig.sipPort = parseInt(text)
                     }
 
                     Label { text: "用户名:" }
@@ -68,14 +59,6 @@ Item {
                         placeholderText: "password"
                         echoMode: TextInput.Password
                         onEditingFinished: appConfig.sipPassword = text
-                    }
-
-                    Label { text: "域:" }
-                    TextField {
-                        Layout.fillWidth: true
-                        text: appConfig.sipDomain
-                        placeholderText: "example.com"
-                        onEditingFinished: appConfig.sipDomain = text
                     }
 
                     Label { text: "传输协议:" }

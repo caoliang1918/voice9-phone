@@ -20,10 +20,8 @@ class AppConfig : public QObject
 
     // SIP 账户属性
     Q_PROPERTY(QString sipServer   READ sipServer   WRITE setSipServer   NOTIFY sipServerChanged)
-    Q_PROPERTY(int     sipPort     READ sipPort     WRITE setSipPort     NOTIFY sipPortChanged)
     Q_PROPERTY(QString sipUsername READ sipUsername WRITE setSipUsername NOTIFY sipUsernameChanged)
     Q_PROPERTY(QString sipPassword READ sipPassword WRITE setSipPassword NOTIFY sipPasswordChanged)
-    Q_PROPERTY(QString sipDomain   READ sipDomain   WRITE setSipDomain   NOTIFY sipDomainChanged)
     Q_PROPERTY(QString transport   READ transport   WRITE setTransport   NOTIFY transportChanged)
 
     // 自动应答
@@ -51,17 +49,11 @@ public:
     QString sipServer() const { return m_sipServer; }
     void setSipServer(const QString& server);
 
-    int sipPort() const { return m_sipPort; }
-    void setSipPort(int port);
-
     QString sipUsername() const { return m_sipUsername; }
     void setSipUsername(const QString& username);
 
     QString sipPassword() const { return m_sipPassword; }
     void setSipPassword(const QString& password);
-
-    QString sipDomain() const { return m_sipDomain; }
-    void setSipDomain(const QString& domain);
 
     QString transport() const { return m_transport; }
     void setTransport(const QString& transport);
@@ -97,10 +89,8 @@ public:
 
 signals:
     void sipServerChanged();
-    void sipPortChanged();
     void sipUsernameChanged();
     void sipPasswordChanged();
-    void sipDomainChanged();
     void transportChanged();
     void autoAnswerEnabledChanged();
     void autoAnswerDelayChanged();
@@ -115,10 +105,8 @@ private:
 
     // SIP
     QString m_sipServer;
-    int m_sipPort = 5060;
     QString m_sipUsername;
     QString m_sipPassword;
-    QString m_sipDomain;
     QString m_transport = "UDP";
 
     // 自动应答

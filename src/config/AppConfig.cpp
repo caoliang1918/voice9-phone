@@ -24,14 +24,7 @@ void AppConfig::setSipServer(const QString& server)
     if (m_sipServer != server) {
         m_sipServer = server;
         emit sipServerChanged();
-    }
-}
-
-void AppConfig::setSipPort(int port)
-{
-    if (m_sipPort != port) {
-        m_sipPort = port;
-        emit sipPortChanged();
+        save();
     }
 }
 
@@ -40,6 +33,7 @@ void AppConfig::setSipUsername(const QString& username)
     if (m_sipUsername != username) {
         m_sipUsername = username;
         emit sipUsernameChanged();
+        save();
     }
 }
 
@@ -48,14 +42,7 @@ void AppConfig::setSipPassword(const QString& password)
     if (m_sipPassword != password) {
         m_sipPassword = password;
         emit sipPasswordChanged();
-    }
-}
-
-void AppConfig::setSipDomain(const QString& domain)
-{
-    if (m_sipDomain != domain) {
-        m_sipDomain = domain;
-        emit sipDomainChanged();
+        save();
     }
 }
 
@@ -64,6 +51,7 @@ void AppConfig::setTransport(const QString& transport)
     if (m_transport != transport) {
         m_transport = transport;
         emit transportChanged();
+        save();
     }
 }
 
@@ -74,6 +62,7 @@ void AppConfig::setAutoAnswerEnabled(bool enabled)
     if (m_autoAnswerEnabled != enabled) {
         m_autoAnswerEnabled = enabled;
         emit autoAnswerEnabledChanged();
+        save();
     }
 }
 
@@ -82,6 +71,7 @@ void AppConfig::setAutoAnswerDelay(int delay)
     if (m_autoAnswerDelay != delay) {
         m_autoAnswerDelay = delay;
         emit autoAnswerDelayChanged();
+        save();
     }
 }
 
@@ -92,6 +82,7 @@ void AppConfig::setAudioCaptureDevice(int device)
     if (m_audioCaptureDevice != device) {
         m_audioCaptureDevice = device;
         emit audioCaptureDeviceChanged();
+        save();
     }
 }
 
@@ -100,6 +91,7 @@ void AppConfig::setAudioPlaybackDevice(int device)
     if (m_audioPlaybackDevice != device) {
         m_audioPlaybackDevice = device;
         emit audioPlaybackDeviceChanged();
+        save();
     }
 }
 
@@ -110,6 +102,7 @@ void AppConfig::setVideoCaptureDevice(int device)
     if (m_videoCaptureDevice != device) {
         m_videoCaptureDevice = device;
         emit videoCaptureDeviceChanged();
+        save();
     }
 }
 
@@ -120,6 +113,7 @@ void AppConfig::setEnableG729(bool enabled)
     if (m_enableG729 != enabled) {
         m_enableG729 = enabled;
         emit enableG729Changed();
+        save();
     }
 }
 
@@ -128,6 +122,7 @@ void AppConfig::setEnableH264(bool enabled)
     if (m_enableH264 != enabled) {
         m_enableH264 = enabled;
         emit enableH264Changed();
+        save();
     }
 }
 
@@ -137,10 +132,8 @@ void AppConfig::save()
 {
     QJsonObject obj;
     obj["sipServer"]   = m_sipServer;
-    obj["sipPort"]     = m_sipPort;
     obj["sipUsername"] = m_sipUsername;
     obj["sipPassword"] = m_sipPassword;
-    obj["sipDomain"]   = m_sipDomain;
     obj["transport"]   = m_transport;
 
     obj["autoAnswerEnabled"] = m_autoAnswerEnabled;
@@ -199,10 +192,15 @@ void AppConfig::load()
     QJsonObject obj = doc.object();
 
     m_sipServer   = obj["sipServer"].toString();
-    m_sipPort     = obj["sipPort"].toInt(5060);
+    // 兼容旧配置：如果存在 sipPort 且 sipServer 不含端口，则合并
+    if (obj.contains("sipPort") && !m_sipServer.contains(':')) {
+        int port = obj["sipPort"].toInt(5060);
+        if (!m_sipServer.isEmpty() && port != 5060) {
+            m_sipServer = m_sipServer + ":" + QString::number(port);
+        }
+    }
     m_sipUsername = obj["sipUsername"].toString();
     m_sipPassword = obj["sipPassword"].toString();
-    m_sipDomain   = obj["sipDomain"].toString();
     m_transport   = obj["transport"].toString("UDP");
 
     m_autoAnswerEnabled = obj["autoAnswerEnabled"].toBool(false);
@@ -219,10 +217,8 @@ void AppConfig::load()
 
     // 通知所有属性变更
     emit sipServerChanged();
-    emit sipPortChanged();
     emit sipUsernameChanged();
     emit sipPasswordChanged();
-    emit sipDomainChanged();
     emit transportChanged();
     emit autoAnswerEnabledChanged();
     emit autoAnswerDelayChanged();

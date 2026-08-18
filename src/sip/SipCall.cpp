@@ -3,15 +3,19 @@
 #include "config/AppConfig.h"
 #include "utils/Logger.h"
 
-// 根据号码构建完整 SIP URI（域名未配置时回退到服务器地址，并携带端口）
+#include <chrono>
+
+// 根据号码构建完整 SIP URI（域名未配置时回退到服务器地址）
 static QString buildSipUri(const QString& target)
 {
     if (target.startsWith("sip:") || target.startsWith("sips:")) {
         return target;
     }
     AppConfig& cfg = AppConfig::instance();
-    QString domain = cfg.sipDomain().isEmpty() ? cfg.sipServer() : cfg.sipDomain();
-    return QString("sip:%1@%2:%3").arg(target, domain).arg(cfg.sipPort());
+    // sipServer 可能包含端口（如 host:port），提取主机部分
+    QString server = cfg.sipServer();
+    QString host = server.contains(':') ? server.left(server.lastIndexOf(':')) : server;
+    return QString("sip:%1@%2").arg(target, host);
 }
 
 SipCall::SipCall(pjsua2::Account& acc, int callId)
@@ -57,13 +61,17 @@ void SipCall::answerCall()
     try {
         cancelAutoAnswer();
 
+        LOG_INFO("Answering call - sending 200 OK for: " + m_remoteNumber);
         pjsua2::CallOpParam prm;
         prm.statusCode = PJSIP_SC_OK; // 200 OK
 
+        auto t0 = std::chrono::steady_clock::now();
         this->answer(prm);
+        auto t1 = std::chrono::steady_clock::now();
+        auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
+        LOG_INFO(QString("200 OK sent successfully for: %1 (answer() took %2 us)")
+                 .arg(m_remoteNumber).arg(elapsed));
         setCallState(CallState::Connecting);
-
-        LOG_INFO("Answering call from: " + m_remoteNumber);
 
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to answer call: " + QString::fromStdString(err.reason));
@@ -231,13 +239,11 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
 
     switch (ci.state) {
     case PJSIP_INV_STATE_CALLING:
-        // 来电方向保持振铃状态，避免被外呼的“正在呼叫”覆盖
         setCallState(m_direction == CallDirection::Incoming ? CallState::Ringing
                                                             : CallState::Calling);
         break;
 
     case PJSIP_INV_STATE_EARLY:
-        // 早期媒体（振铃音等）
         break;
 
     case PJSIP_INV_STATE_CONNECTING:
@@ -254,8 +260,6 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
         stopDurationTimer();
         cancelAutoAnswer();
         setCallState(CallState::Disconnected);
-
-        // 通知 CallManager 通话结束
         CallManager::instance().onCallEnded(this->getId(), m_remoteNumber, m_durationSeconds);
         break;
 
@@ -275,7 +279,6 @@ void SipCall::onCallMediaState(pjsua2::OnCallMediaStateParam& prm)
             if (media.type == PJMEDIA_TYPE_AUDIO) {
                 LOG_INFO("Audio media is active, index=" + QString::number(media.index));
 
-                // 连接音频媒体到声卡
                 pjsua2::AudioMedia audMed = this->getAudioMedia(media.index);
                 pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
                 adm.getCaptureDevMedia().startTransmit(audMed);

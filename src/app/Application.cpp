@@ -115,10 +115,8 @@ void Application::registerSipAccount()
 
     bool ok = m_account->configure(
         cfg.sipServer(),
-        cfg.sipPort(),
         cfg.sipUsername(),
         cfg.sipPassword(),
-        cfg.sipDomain(),
         cfg.transport()
     );
 

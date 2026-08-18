@@ -49,7 +49,7 @@ bool SipEndpoint::initialize()
         // 配置 Endpoint 参数（传输层在下方通过 transportCreate 单独创建）
         pjsua2::EpConfig epConfig;
 
-        // 日志配置 - 使用 PJSIP 内置日志（排查信令问题时可临时调到 5 输出完整报文）
+        // 日志配置
         epConfig.logConfig.level = 3;
         epConfig.logConfig.consoleLevel = 2;
 
@@ -63,8 +63,9 @@ bool SipEndpoint::initialize()
         // 用户代理字符串
         epConfig.uaConfig.userAgent = "Voice9Phone/1.0";
 
-        // 所有 PJSIP 事件/回调只在主线程处理，由下方 QTimer 轮询驱动，
-        // 保证回调中操作 QObject（如 QTimer、信号）的线程安全性
+        // 所有 PJSIP 事件/回调在主线程处理，由 QTimer 轮询驱动。
+        // 使用 libHandleEvents(0) 非阻塞模式，锁持有时间极短，
+        // 保证 answer() 等 API 调用能立即获取 PJSUA_LOCK，无延迟。
         epConfig.uaConfig.mainThreadOnly = true;
 
         // 应用配置
@@ -82,6 +83,17 @@ bool SipEndpoint::initialize()
 
         // 启动库
         m_endpoint->libStart();
+
+        // 预热音频设备，避免来电应答时首次打开 CoreAudio 导致 1-2 秒延迟
+        try {
+            pjsua2::AudDevManager& adm = m_endpoint->audDevManager();
+            adm.setCaptureDev(adm.getCaptureDev());
+            adm.setPlaybackDev(adm.getPlaybackDev());
+            LOG_INFO("Audio devices pre-warmed successfully");
+        } catch (const pjsua2::Error& audErr) {
+            LOG_WARNING("Audio device pre-warm failed (non-fatal): "
+                        + QString::fromStdString(audErr.reason));
+        }
 
         // 注册自定义模块处理 NOTIFY（pjsua 默认只处理已有订阅关系的 NOTIFY，
         // 其他 NOTIFY 会被回复 500 Unhandled by dialog usages）
@@ -101,12 +113,13 @@ bool SipEndpoint::initialize()
             }
         }
 
-        // 在 Qt 主线程定期轮询 PJSIP 事件（SIP 信令、媒体、回调分发）
+        // 非阻塞轮询 PJSIP 事件（libHandleEvents(0) 立即返回，锁持有极短）
+        // 10ms 间隔平衡响应性和 Qt 事件循环健康
         m_pollTimer = new QTimer(this);
         m_pollTimer->setInterval(10);
         QObject::connect(m_pollTimer, &QTimer::timeout, [this]() {
             if (m_endpoint) {
-                m_endpoint->libHandleEvents(10);
+                m_endpoint->libHandleEvents(0);
                 emit eventsProcessed();
             }
         });

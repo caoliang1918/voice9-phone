@@ -28,17 +28,16 @@ public:
 
     /**
      * @brief 配置并注册 SIP 账户
-     * @param server   SIP 服务器地址
-     * @param port     SIP 服务器端口
+     * @param server   SIP 服务器地址（可含端口，如 192.168.1.1:5060）
      * @param username 用户名
      * @param password 密码
      * @param domain   SIP 域
      * @param transport 传输协议 (UDP/TCP/TLS)
      * @return 是否成功发起注册
      */
-    bool configure(const QString& server, int port,
+    bool configure(const QString& server,
                    const QString& username, const QString& password,
-                   const QString& domain, const QString& transport = "UDP");
+                   const QString& transport = "UDP");
 
     /**
      * @brief 注销账户

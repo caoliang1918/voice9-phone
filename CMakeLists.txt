@@ -53,8 +53,6 @@ if(PkgConfig_FOUND)
         # 将 "-framework XXX" 合并为 "-Wl,-framework,XXX"，避免参数列表拆分后失效
         string(REPLACE "-framework " "-Wl,-framework," PJPROJECT_STATIC_LIBS "${PJPROJECT_STATIC_LIBS}")
         separate_arguments(_pj_static_flags UNIX_COMMAND "${PJPROJECT_STATIC_LIBS}")
-        # pc 文件未列全 FFmpeg 组件，补齐视频编解码需要的库
-        list(APPEND _pj_static_flags -lavcodec -lavformat -lswresample)
     endif()
 endif()
 
@@ -64,7 +62,7 @@ find_library(PJSUA_LIB    pjsua   PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
 find_library(PJSIP_LIB    pjsip   PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
 find_library(PJMEDIA_LIB  pjmedia PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
 find_library(PJNATH_LIB   pjnath  PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
-find_library(PJLIB_UTIL_LIB pjlib_util PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+find_library(PJLIB_UTIL_LIB pjlib-util PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
 find_library(PJLIB_LIB    pj      PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
 
 # macOS 需要链接系统框架
@@ -145,6 +143,12 @@ endif()
 target_include_directories(Voice9Phone PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${PJSIP_INCLUDE_DIR}
+)
+
+# PJSIP 端序配置
+target_compile_definitions(Voice9Phone PRIVATE
+    PJ_IS_LITTLE_ENDIAN=1
+    PJ_IS_BIG_ENDIAN=0
 )
 
 # ─── 链接库 ────────────────────────────────────────────────────────────────────

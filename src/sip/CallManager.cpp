@@ -109,6 +109,7 @@ void CallManager::answerCall()
         return;
     }
 
+    LOG_INFO("CallManager::answerCall() invoked, delegating to SipCall");
     m_activeCall->answerCall();
 }
 
@@ -305,7 +306,6 @@ void CallManager::handleIncomingCall(int callId)
     call->setRemoteNumber(fromNumber);
     call->setRemoteName(fromNumber);
     call->setRinging();
-    // 向主叫回复 180 Ringing（PJSIP 不会自动发送，需应用主动调用）
     call->sendRinging();
     m_callPool.append(call);
 

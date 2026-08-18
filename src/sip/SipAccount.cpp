@@ -16,19 +16,35 @@ SipAccount::~SipAccount()
     unregister();
 }
 
-bool SipAccount::configure(const QString& server, int port,
+bool SipAccount::configure(const QString& server,
                            const QString& username, const QString& password,
-                           const QString& domain, const QString& transport)
+                           const QString& transport)
 {
     m_server = server;
     m_username = username;
 
+    // 解析 server 中的主机和端口（格式: host 或 host:port）
+    QString host = server;
+    int port = 5060;
+    int colonIdx = server.lastIndexOf(':');
+    if (colonIdx > 0) {
+        host = server.left(colonIdx);
+        port = server.mid(colonIdx + 1).toInt();
+    }
+
     try {
+        // 若已有账号（重新注册场景），先注销并销毁，避免 pjsua_acc_add 断言失败
+        if (this->isValid()) {
+            try {
+                this->setRegistration(false);
+            } catch (...) {}
+            this->shutdown();
+        }
+
         pjsua2::AccountConfig accConfig;
 
-        // 构建 SIP URI: sip:username@domain（域名未配置时使用服务器地址）
-        QString authDomain = domain.isEmpty() ? server : domain;
-        m_sipUri = QString("sip:%1@%2").arg(username, authDomain);
+        // 构建 SIP URI: sip:username@host（从注册地址提取主机）
+        m_sipUri = QString("sip:%1@%2").arg(username, host);
         accConfig.idUri = m_sipUri.toStdString();
 
         // 构建注册服务器 URI，同时确定要绑定的传输层
@@ -42,7 +58,7 @@ bool SipAccount::configure(const QString& server, int port,
         } else {
             bindTransportId = SipEndpoint::instance().udpTransportId();
         }
-        QString registrarUri = QString("sip:%1:%2%3").arg(server).arg(port).arg(transportSuffix);
+        QString registrarUri = QString("sip:%1:%2%3").arg(host).arg(port).arg(transportSuffix);
         accConfig.regConfig.registrarUri = registrarUri.toStdString();
 
         // 将账号绑定到指定传输层：BYE 等 dialog 内请求必须与对话建立时走同一传输。
@@ -103,8 +119,6 @@ QString SipAccount::regStateText() const
 
 void SipAccount::onRegState(pjsua2::OnRegStateParam& prm)
 {
-    pjsua2::AccountInfo ai = this->getInfo();
-
     if (prm.code >= 200 && prm.code < 300) {
         setRegState(RegState::Registered);
         LOG_INFO("SIP registration successful: " + m_sipUri);
@@ -123,8 +137,6 @@ void SipAccount::onIncomingCall(pjsua2::OnIncomingCallParam& prm)
 {
     LOG_INFO("Incoming call received, callId: " + QString::number(prm.callId));
 
-    // 由 CallManager 统一创建 SipCall 包装并解析来电信息，
-    // 避免同一 call id 被多个 Call 对象重复包装
     CallManager::instance().handleIncomingCall(prm.callId);
 
     emit incomingCall(prm.callId, QString(), QString());

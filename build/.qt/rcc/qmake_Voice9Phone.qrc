@@ -1,6 +1,0 @@
-<RCC>
-  <qresource prefix="/qt/qml/Voice9Phone">
-    <file alias="qmldir">/Users/caoliang1918/git/voice9-phone/build/Voice9Phone/qmldir</file>
-  </qresource>
-</RCC>
-
