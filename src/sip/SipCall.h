@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 #include "pjsua2_compat.h"
 
 /**
@@ -56,10 +57,16 @@ public:
     void hangupCall();
 
     /**
-     * @brief 盲转接到目标号码
+     * @brief 转接到目标号码（REFER 后本端保持在线，监控转接进度）
      * @param target 转接目标号码
      */
     void transferCall(const QString& target);
+
+    /**
+     * @brief 忙转到目标号码（REFER 后本端立即挂断）
+     * @param target 忙转目标号码
+     */
+    void deflectCall(const QString& target);
 
     /**
      * @brief 保持通话
@@ -126,6 +133,13 @@ public:
      */
     void startAutoAnswer() { handleAutoAnswer(); }
 
+    /**
+     * @brief 获取音频流实时统计（参考 Linphone 通话信息面板）
+     *
+     * 返回 codec/上下行带宽/IP 系列/收发丢包率/抖动等，供 UI 展示。
+     */
+    QVariantMap audioStats();
+
     // ─── pjsua2::Call 回调 ──────────────────────────────────────────────────
 
     void onCallState(pjsua2::OnCallStateParam& prm) override;
@@ -175,4 +189,9 @@ private:
     pjsua2::AudioMediaRecorder* m_recorder = nullptr;
     QString m_recordingFilePath;
     QString m_callIdTag;
+
+    // 码率采样：两次 audioStats() 间的字节增量换算瞬时带宽
+    quint64 m_lastTxBytes = 0;
+    quint64 m_lastRxBytes = 0;
+    qint64  m_lastStatMs = 0;
 };

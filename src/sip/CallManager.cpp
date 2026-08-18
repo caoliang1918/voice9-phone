@@ -133,6 +133,16 @@ void CallManager::transferCall(const QString& target)
     m_activeCall->transferCall(target);
 }
 
+void CallManager::deflectCall(const QString& target)
+{
+    if (!m_activeCall) {
+        LOG_WARNING("No active call to deflect");
+        return;
+    }
+
+    m_activeCall->deflectCall(target);
+}
+
 void CallManager::holdCall()
 {
     if (!m_activeCall) {
@@ -178,6 +188,15 @@ void CallManager::sendDtmf(const QString& digits)
     }
 
     m_activeCall->sendDtmf(digits);
+}
+
+QVariantMap CallManager::audioStats()
+{
+    if (!m_activeCall) {
+        return QVariantMap();
+    }
+
+    return m_activeCall->audioStats();
 }
 
 // ─── 状态查询 ────────────────────────────────────────────────────────────────

@@ -151,6 +151,82 @@ void SipCall::transferCall(const QString& target)
     }
 }
 
+void SipCall::deflectCall(const QString& target)
+{
+    try {
+        pjsua2::CallOpParam prm;
+
+        // 构建忙转目标 URI
+        QString targetUri = buildSipUri(target);
+
+        // 先发 REFER 把通话重定向到目标，随后本端立即挂断
+        this->xfer(targetUri.toStdString(), prm);
+
+        LOG_INFO("Deflecting call to: " + targetUri + ", hanging up immediately");
+
+        hangupCall();
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to deflect call: " + QString::fromStdString(err.reason));
+    }
+}
+
+QVariantMap SipCall::audioStats()
+{
+    QVariantMap stats;
+    try {
+        // 音频流固定取第 0 路媒体
+        pjsua2::StreamInfo si = getStreamInfo(0);
+        pjsua2::StreamStat ss = getStreamStat(0);
+
+        // 编解码器（如 "opus / 48 kHz"）
+        stats["codec"] = QString::fromStdString(si.codecName) + " / " +
+                         QString::number(si.codecClockRate / 1000.0, 'g', 3) + " kHz";
+
+        // IP 系列：SocketAddress 为 "host:port"，IPv6 带方括号
+        QString remoteAddr = QString::fromStdString(si.remoteRtpAddress);
+        stats["ipVersion"] = remoteAddr.contains('[') ? "IPv6" : "IPv4";
+
+        // 上下行瞬时带宽：两次采样间的字节增量换算 kbits/s
+        const pjsua2::RtcpStat& rtcp = ss.rtcp;
+        qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        int txKbps = 0, rxKbps = 0;
+        if (m_lastStatMs > 0 && nowMs > m_lastStatMs) {
+            qint64 dtMs = nowMs - m_lastStatMs;
+            // 字节计数为无符号，先比较再相减，避免媒体重协商时回绕出巨大值
+            if (rtcp.txStat.bytes >= m_lastTxBytes) {
+                txKbps = int((rtcp.txStat.bytes - m_lastTxBytes) * 8 / dtMs);
+            }
+            if (rtcp.rxStat.bytes >= m_lastRxBytes) {
+                rxKbps = int((rtcp.rxStat.bytes - m_lastRxBytes) * 8 / dtMs);
+            }
+        }
+        m_lastTxBytes = rtcp.txStat.bytes;
+        m_lastRxBytes = rtcp.rxStat.bytes;
+        m_lastStatMs = nowMs;
+        stats["txBitrate"] = txKbps;
+        stats["rxBitrate"] = rxKbps;
+
+        // 丢包率：发送端取 txStat.loss（对端 RTCP RR 上报），接收端取 rxStat.loss
+        unsigned txTotal = rtcp.txStat.pkt + rtcp.txStat.loss;
+        unsigned rxTotal = rtcp.rxStat.pkt + rtcp.rxStat.loss;
+        stats["txLoss"] = txTotal ? int(rtcp.txStat.loss * 100.0 / txTotal) : 0;
+        stats["rxLoss"] = rxTotal ? int(rtcp.rxStat.loss * 100.0 / rxTotal) : 0;
+
+        // 抖动缓冲器：接收方向包间隔抖动均值（ms）
+        double jitterMs = ss.rtcp.rxIpdvUsec.n > 0 ? ss.rtcp.rxIpdvUsec.mean / 1000.0
+                                                   : rtcp.rxStat.jitterUsec.mean / 1000.0;
+        stats["jitter"] = QString::number(jitterMs, 'f', 1);
+
+        // 未启用 ICE（本项目传输层走 TCP/TLS，媒体直连）
+        stats["iceState"] = QStringLiteral("未激活");
+
+    } catch (const pjsua2::Error& err) {
+        LOG_WARNING("Failed to get audio stats: " + QString::fromStdString(err.reason));
+    }
+    return stats;
+}
+
 void SipCall::holdCall()
 {
     try {
@@ -349,7 +425,14 @@ void SipCall::onCallTransferRequest(pjsua2::OnCallTransferRequestParam& prm)
 
 void SipCall::onCallTransferStatus(pjsua2::OnCallTransferStatusParam& prm)
 {
-    LOG_DEBUG("Call transfer status changed");
+    LOG_INFO("Call transfer status: " + QString::number(prm.statusCode) +
+             " (" + QString::fromStdString(prm.reason) + ")");
+
+    // 转接已确认受理且进行中时，本端通话仍保持连接状态
+    if (m_callState == CallState::Transferring &&
+        prm.statusCode >= 200 && prm.statusCode < 300) {
+        setCallState(CallState::Connected);
+    }
 }
 
 // ─── 私有方法 ────────────────────────────────────────────────────────────────

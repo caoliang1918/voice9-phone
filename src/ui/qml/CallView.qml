@@ -15,6 +15,13 @@ Rectangle {
     property int duration: callManager.callDuration
     property string stateText: callManager.callStateText
 
+    // 内联 DTMF 键盘是否展开（点击左上角九宫格按钮切换）
+    property bool showKeypad: false
+
+    // 音频统计面板是否展开（点击左上角柱状图按钮切换，参考 Linphone）
+    property bool showStats: false
+    property var audioStats: ({})
+
     // 来电铃声已移至 IncomingCallPopup（右下角弹窗）统一播放
 
     gradient: Gradient {
@@ -56,11 +63,11 @@ Rectangle {
                 }
             }
 
-            // 右侧辅助按钮
+            // 左侧辅助按钮
             Row {
-                anchors.right: parent.right
+                anchors.left: parent.left
                 anchors.top: parent.top
-                anchors.rightMargin: 16
+                anchors.leftMargin: 16
                 anchors.topMargin: 14
                 spacing: 10
 
@@ -72,7 +79,7 @@ Rectangle {
                     Rectangle {
                         anchors.fill: parent
                         radius: 22
-                        color: "#1AFFFFFF"
+                        color: callView.showKeypad ? "#40FFFFFF" : "#1AFFFFFF"
                     }
 
                     Canvas {
@@ -96,11 +103,11 @@ Rectangle {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: dtmfDialog.open()
+                        onClicked: callView.showKeypad = !callView.showKeypad
                     }
                 }
 
-                // 更多 (⋯)
+                // 转接
                 Item {
                     width: 44
                     height: 44
@@ -118,29 +125,59 @@ Rectangle {
                         onPaint: {
                             var ctx = getContext("2d")
                             ctx.reset()
-                            ctx.fillStyle = "#FFFFFF"
-                            ctx.beginPath(); ctx.arc(4, 10, 2, 0, Math.PI * 2); ctx.fill()
-                            ctx.beginPath(); ctx.arc(10, 10, 2, 0, Math.PI * 2); ctx.fill()
-                            ctx.beginPath(); ctx.arc(16, 10, 2, 0, Math.PI * 2); ctx.fill()
+                            ctx.strokeStyle = "#FFFFFF"
+                            ctx.lineWidth = 2
+                            ctx.lineCap = "round"
+                            ctx.lineJoin = "round"
+                            // 两个相对的对向箭头，表示转接
+                            ctx.beginPath()
+                            ctx.moveTo(2, 7); ctx.lineTo(14, 7)
+                            ctx.moveTo(11, 4); ctx.lineTo(14, 7); ctx.lineTo(11, 10)
+                            ctx.stroke()
+                            ctx.beginPath()
+                            ctx.moveTo(18, 13); ctx.lineTo(6, 13)
+                            ctx.moveTo(9, 10); ctx.lineTo(6, 13); ctx.lineTo(9, 16)
+                            ctx.stroke()
                         }
                     }
 
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: moreMenu.open()
+                        onClicked: transferDialog.open()
+                    }
+                }
+
+                // 音频统计（码率/丢包/抖动等，参考 Linphone 柱状图按钮）
+                Item {
+                    width: 44
+                    height: 44
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 22
+                        color: callView.showStats ? "#40FFFFFF" : "#1AFFFFFF"
                     }
 
-                    Menu {
-                        id: moreMenu
-                        MenuItem {
-                            text: "Transfer"
-                            onClicked: transferDialog.open()
+                    Canvas {
+                        anchors.centerIn: parent
+                        width: 20
+                        height: 20
+                        onPaint: {
+                            var ctx = getContext("2d")
+                            ctx.reset()
+                            ctx.fillStyle = "#FFFFFF"
+                            // 三根柱状图
+                            ctx.fillRect(2, 10, 4, 8)
+                            ctx.fillRect(8, 6, 4, 12)
+                            ctx.fillRect(14, 2, 4, 16)
                         }
-                        MenuItem {
-                            text: "Send DTMF"
-                            onClicked: dtmfDialog.open()
-                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: callView.showStats = !callView.showStats
                     }
                 }
             }
@@ -588,6 +625,205 @@ Rectangle {
         }
     }
 
+    // 通话切换（挂断/新呼叫）时清空键盘输入并收起面板，避免残留上一通的按键信息
+    Connections {
+        target: callManager
+        function onActiveCallChanged() {
+            dtmfDisplay.text = ""
+            callView.showKeypad = false
+            callView.showStats = false
+        }
+    }
+
+    // ── 内联 DTMF 键盘（参考 Linphone：点击九宫格按钮展开，按键即发 DTMF）──
+    Rectangle {
+        id: keypadPanel
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.leftMargin: 24
+        // 面板顶部对齐顶部栏底部（红线位置 y≈79）
+        anchors.topMargin: 76
+        width: 236
+        // Rectangle 不会被子项撑高，需显式指定：内容高度 + 上下内边距
+        height: keypadContent.implicitHeight + 28
+        radius: 16
+        color: "#F2262C33"
+        border.width: 1
+        border.color: "#22FFFFFF"
+        visible: callView.showKeypad && !callManager.isRinging
+
+        Column {
+            id: keypadContent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 14
+            spacing: 10
+
+            // 已输入数字显示 + 退格
+            Row {
+                spacing: 8
+                width: parent.width
+
+                Label {
+                    id: dtmfDisplay
+                    width: parent.width - 36
+                    height: 24
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideLeft
+                    font.pixelSize: 16
+                    font.family: "Menlo"
+                    color: "#FFFFFF"
+                }
+
+                Item {
+                    width: 28
+                    height: 24
+
+                    Label {
+                        anchors.centerIn: parent
+                        text: "\u232B"
+                        font.pixelSize: 16
+                        color: dtmfDisplay.text.length > 0 ? "#FFFFFF" : "#55FFFFFF"
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: dtmfDisplay.text = dtmfDisplay.text.slice(0, -1)
+                    }
+                }
+            }
+
+            // 数字键盘：1-9 * 0 #
+            Grid {
+                columns: 3
+                spacing: 8
+                anchors.horizontalCenter: parent.horizontalCenter
+
+                Repeater {
+                    model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
+
+                    Rectangle {
+                        width: 66
+                        height: 44
+                        radius: 8
+                        color: keyArea.containsMouse ? "#40FFFFFF" : "#26FFFFFF"
+
+                        Label {
+                            anchors.centerIn: parent
+                            text: modelData
+                            font.pixelSize: 18
+                            font.weight: Font.Medium
+                            color: "#FFFFFF"
+                        }
+
+                        MouseArea {
+                            id: keyArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                callManager.sendDtmf(modelData)
+                                dtmfDisplay.text += modelData
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 音频统计弹层（参考 Linphone：暗色遮罩 + 居中面板，每秒刷新）──
+    Rectangle {
+        id: statsOverlay
+        anchors.fill: parent
+        color: "#99000000"
+        visible: callView.showStats && callManager.hasActiveCall
+
+        // 点击遮罩关闭面板
+        MouseArea {
+            anchors.fill: parent
+            onClicked: callView.showStats = false
+        }
+
+        Rectangle {
+            id: statsPanel
+            anchors.centerIn: parent
+            width: 300
+            // Rectangle 不会被子项撑高，需显式指定：内容高度 + 上下内边距
+            height: statsContent.implicitHeight + 28
+            radius: 16
+            color: "#F2262C33"
+            border.width: 1
+            border.color: "#22FFFFFF"
+
+            // 拦住遮罩的点击，避免点面板也关闭
+            MouseArea {
+                anchors.fill: parent
+            }
+
+            // 面板展开期间每秒拉取一次实时统计
+            Timer {
+                interval: 1000
+                repeat: true
+                running: statsOverlay.visible
+                triggeredOnStart: true
+                onTriggered: callView.audioStats = callManager.audioStats()
+            }
+
+        Column {
+            id: statsContent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 14
+            spacing: 8
+
+            Label {
+                text: "语音"
+                color: "#FFFFFF"
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+            }
+
+            Repeater {
+                model: [
+                    { label: "编码解码器", key: "codec",   unit: "" },
+                    { label: "上传带宽",   key: "txBitrate", unit: " kbits/s" },
+                    { label: "下载带宽",   key: "rxBitrate", unit: " kbits/s" },
+                    { label: "ICE 状态",   key: "iceState",  unit: "" },
+                    { label: "IP 系列",     key: "ipVersion", unit: "" },
+                    { label: "发送者丢包率", key: "txLoss",  unit: " %" },
+                    { label: "接收者丢包率", key: "rxLoss",  unit: " %" },
+                    { label: "抖动缓冲器",  key: "jitter",   unit: " ms" }
+                ]
+
+                Row {
+                    width: parent.width
+                    spacing: 8
+
+                    Label {
+                        text: modelData.label
+                        color: "#B3FFFFFF"
+                        font.pixelSize: 13
+                        width: 120
+                    }
+
+                    Label {
+                        text: (callView.audioStats[modelData.key] !== undefined
+                               ? callView.audioStats[modelData.key] : "-") + modelData.unit
+                        color: "#FFFFFF"
+                        font.pixelSize: 13
+                    }
+                }
+            }
+        }
+        }
+    }
+
     // ── 转接对话框 ─────────────────────────────────────────────────────
     Dialog {
         id: transferDialog
@@ -596,6 +832,9 @@ Rectangle {
         modal: true
         standardButtons: Dialog.Close
         width: 350
+        // Dialog 子项用 Layout.fillWidth 时隐式宽度会反过来撑大弹窗导致出界，
+        // 显式限定内容区宽度
+        contentWidth: 350 - leftPadding - rightPadding
 
         ColumnLayout {
             anchors.fill: parent
@@ -608,48 +847,74 @@ Rectangle {
                 inputMethodHints: Qt.ImhDigitsOnly
             }
 
-            Button {
-                text: "Transfer"
+            RowLayout {
                 Layout.alignment: Qt.AlignHCenter
-                onClicked: {
-                    if (transferField.text.length > 0) {
-                        callManager.transferCall(transferField.text)
-                        transferDialog.close()
+                spacing: 16
+
+                // 转接：REFER 后本端保持在线
+                Rectangle {
+                    width: 120
+                    height: 40
+                    radius: 20
+                    color: transferArea.pressed ? "#219653" : "#2ECC71"
+
+                    Label {
+                        anchors.centerIn: parent
+                        text: "转接"
+                        color: "#FFFFFF"
+                        font.pixelSize: 15
+                    }
+
+                    MouseArea {
+                        id: transferArea
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (transferField.text.length > 0) {
+                                callManager.transferCall(transferField.text)
+                                transferField.text = ""
+                                transferDialog.close()
+                            }
+                        }
+                    }
+                }
+
+                // 忙转：REFER 后本端立即挂断
+                Rectangle {
+                    width: 120
+                    height: 40
+                    radius: 20
+                    color: deflectArea.pressed ? "#C0392B" : "#E74C3C"
+
+                    Label {
+                        anchors.centerIn: parent
+                        text: "忙转"
+                        color: "#FFFFFF"
+                        font.pixelSize: 15
+                    }
+
+                    MouseArea {
+                        id: deflectArea
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (transferField.text.length > 0) {
+                                callManager.deflectCall(transferField.text)
+                                transferField.text = ""
+                                transferDialog.close()
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
 
-    // ── DTMF 对话框 ────────────────────────────────────────────────────
-    Dialog {
-        id: dtmfDialog
-        title: "Send DTMF"
-        anchors.centerIn: parent
-        modal: true
-        standardButtons: Dialog.Close
-        width: 350
-
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 10
-
-            TextField {
-                id: dtmfField
+            Label {
+                text: "转接：转给目标后本端保持在线；忙转：转给目标后本端立即挂断"
+                color: "#99FFFFFF"
+                font.pixelSize: 12
                 Layout.fillWidth: true
-                placeholderText: "Enter DTMF digits"
-                inputMethodHints: Qt.ImhDigitsOnly
-            }
-
-            Button {
-                text: "Send"
-                Layout.alignment: Qt.AlignHCenter
-                onClicked: {
-                    if (dtmfField.text.length > 0) {
-                        callManager.sendDtmf(dtmfField.text)
-                        dtmfField.text = ""
-                    }
-                }
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
             }
         }
     }

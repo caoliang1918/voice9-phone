@@ -4,6 +4,7 @@
 #include <QString>
 #include <QList>
 #include <QDateTime>
+#include <QVariantMap>
 #include <QAbstractListModel>
 #include <memory>
 #include "pjsua2_compat.h"
@@ -64,11 +65,17 @@ public:
     Q_INVOKABLE void answerCall();
     Q_INVOKABLE void hangupCall();
     Q_INVOKABLE void transferCall(const QString& target);
+    Q_INVOKABLE void deflectCall(const QString& target);
     Q_INVOKABLE void holdCall();
     Q_INVOKABLE void resumeCall();
     Q_INVOKABLE void muteAudio(bool mute);
     Q_INVOKABLE void muteVideo(bool mute);
     Q_INVOKABLE void sendDtmf(const QString& digits);
+
+    /**
+     * @brief 获取当前通话的音频实时统计（码率/丢包/抖动等，供 UI 面板展示）
+     */
+    Q_INVOKABLE QVariantMap audioStats();
 
     // ─── 状态查询 ────────────────────────────────────────────────────────────
 

@@ -147,6 +147,8 @@ Item {
         standardButtons: Dialog.Ok | Dialog.Cancel
 
         width: 350
+        // 显式限定内容区宽度，避免 fillWidth 子项隐式宽度撑大弹窗出界
+        contentWidth: 350 - leftPadding - rightPadding
 
         ColumnLayout {
             anchors.fill: parent
