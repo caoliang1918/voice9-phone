@@ -24,6 +24,10 @@ ApplicationWindow {
         visible: callManager.hasActiveCall
     }
 
+    // 来电右下角弹窗（振铃时自动弹出，含接听/挂断按钮与铃声）
+    IncomingCallPopup {
+    }
+
     RowLayout {
         anchors.fill: parent
         spacing: 0

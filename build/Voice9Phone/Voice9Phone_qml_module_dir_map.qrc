@@ -1,6 +1,0 @@
-<RCC>
-  <qresource prefix="/">
-    <file alias="/qt/qml/Voice9Phone">/Users/caoliang1918/git/voice9-phone/build/Voice9Phone</file>
-
-  </qresource>
-</RCC>

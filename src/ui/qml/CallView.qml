@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
-import QtMultimedia
 import Voice9Phone
 
 // 通话界面覆盖层
@@ -16,31 +15,7 @@ Rectangle {
     property int duration: callManager.callDuration
     property string stateText: callManager.callStateText
 
-    // 来电铃声：振铃时循环播放，接听/挂断/对方取消后立即停止
-    SoundEffect {
-        id: ringSound
-        source: "qrc:/sounds/ring.wav"
-        loops: SoundEffect.Infinite
-        volume: 0.8
-    }
-
-    Connections {
-        target: callManager
-
-        function onIsRingingChanged() {
-            if (callManager.isRinging) {
-                ringSound.play()
-            } else {
-                ringSound.stop()
-            }
-        }
-    }
-
-    Component.onCompleted: {
-        if (callManager.isRinging) {
-            ringSound.play()
-        }
-    }
+    // 来电铃声已移至 IncomingCallPopup（右下角弹窗）统一播放
 
     ColumnLayout {
         anchors.fill: parent
