@@ -1,4 +1,5 @@
 #include "Logger.h"
+#include "StorageManager.h"
 
 #include <QCoreApplication>
 #include <QStandardPaths>
@@ -24,15 +25,12 @@ Logger& Logger::instance()
 
 void Logger::init(const QString& logFilePath)
 {
+    // 未指定路径时使用默认位置：~/Downloads/voice9-phone/logs/voice9phone_YYYY-MM-DD.log
     QString path = logFilePath;
     if (path.isEmpty()) {
-        QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-        QDir dir(dataDir);
-        if (!dir.exists()) {
-            dir.mkpath(".");
-        }
-        path = dataDir + "/logs/voice9phone.log";
+        path = StorageManager::dailyLogFilePath();
     }
+    m_dailyRollEnabled = logFilePath.isEmpty();
 
     // 确保日志文件目录存在
     QFileInfo fi(path);
@@ -44,7 +42,52 @@ void Logger::init(const QString& logFilePath)
     m_logFile.setFileName(path);
     m_fileOutput = m_logFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
 
+    // 每分钟检查一次是否需要切换当天日志文件，并清理过期日志
+    if (!m_rollTimer) {
+        m_rollTimer = new QTimer(this);
+        m_rollTimer->setInterval(60 * 1000);
+        QObject::connect(m_rollTimer, &QTimer::timeout, [this]() {
+            rollLogFileIfNeeded();
+        });
+        m_rollTimer->start();
+    }
+
+    cleanupOldLogs();
+
     info("Logger initialized", "Logger::init");
+}
+
+void Logger::rollLogFileIfNeeded()
+{
+    if (!m_dailyRollEnabled) {
+        return;
+    }
+
+    QString todayPath = StorageManager::dailyLogFilePath();
+    if (m_logFile.fileName() == todayPath && m_logFile.isOpen()) {
+        return;
+    }
+
+    if (m_logFile.isOpen()) {
+        m_logFile.close();
+    }
+
+    QFileInfo fi(todayPath);
+    QDir dir = fi.absoluteDir();
+    if (!dir.exists()) {
+        dir.mkpath(".");
+    }
+
+    m_logFile.setFileName(todayPath);
+    m_fileOutput = m_logFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+    cleanupOldLogs();
+
+    info("Log rolled to: " + todayPath, "Logger::rollLogFileIfNeeded");
+}
+
+void Logger::cleanupOldLogs()
+{
+    StorageManager::cleanupLogs(5);
 }
 
 void Logger::setLogLevel(LogLevel level)

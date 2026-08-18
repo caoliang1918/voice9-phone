@@ -43,9 +43,10 @@ bool SipAccount::configure(const QString& server,
 
         pjsua2::AccountConfig accConfig;
 
-        // 构建 SIP URI: sip:username@host（从注册地址提取主机）
-        m_sipUri = QString("sip:%1@%2").arg(username, host);
+        // 构建 SIP URI: sip:username@host:port（保留端口，便于日志/状态栏显示）
+        m_sipUri = QString("sip:%1@%2:%3").arg(username, host).arg(port);
         accConfig.idUri = m_sipUri.toStdString();
+        emit sipUriChanged();
 
         // 构建注册服务器 URI，同时确定要绑定的传输层
         QString transportSuffix;
@@ -109,19 +110,25 @@ void SipAccount::unregister()
 QString SipAccount::regStateText() const
 {
     switch (m_regState) {
-    case RegState::Unregistered:     return "未注册";
-    case RegState::Registering:      return "注册中...";
-    case RegState::Registered:       return "已注册";
-    case RegState::RegistrationFailed: return "注册失败";
+    case RegState::Unregistered:     return "Unregistered";
+    case RegState::Registering:      return "Registering...";
+    case RegState::Registered:       return "Registered";
+    case RegState::RegistrationFailed: return "Registration Failed";
     }
-    return "未知";
+    return "Unknown";
 }
 
 void SipAccount::onRegState(pjsua2::OnRegStateParam& prm)
 {
     if (prm.code >= 200 && prm.code < 300) {
-        setRegState(RegState::Registered);
-        LOG_INFO("SIP registration successful: " + m_sipUri);
+        // 注销时服务器同样回 2xx，但 expiration == 0，需据此区分注册/注销
+        if (prm.expiration == 0) {
+            setRegState(RegState::Unregistered);
+            LOG_INFO("SIP account unregistered: " + m_sipUri);
+        } else {
+            setRegState(RegState::Registered);
+            LOG_INFO("SIP registration successful: " + m_sipUri);
+        }
     } else if (prm.code >= 400) {
         setRegState(RegState::RegistrationFailed);
         LOG_ERROR("SIP registration failed: " + QString::fromStdString(prm.reason));
@@ -137,7 +144,13 @@ void SipAccount::onIncomingCall(pjsua2::OnIncomingCallParam& prm)
 {
     LOG_INFO("Incoming call received, callId: " + QString::number(prm.callId));
 
-    CallManager::instance().handleIncomingCall(prm.callId);
+    // 解析 Kamailio 透传的自定义头 V9-CALL-ID（用于录音文件命名）
+    QString v9CallId = SipEndpoint::headerValueFromRxData(prm.rdata.pjRxData, "V9-CALL-ID");
+    if (!v9CallId.isEmpty()) {
+        LOG_INFO("V9-CALL-ID: " + v9CallId);
+    }
+
+    CallManager::instance().handleIncomingCall(prm.callId, v9CallId);
 
     emit incomingCall(prm.callId, QString(), QString());
 }

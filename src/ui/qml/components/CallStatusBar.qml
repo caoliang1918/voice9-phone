@@ -32,20 +32,12 @@ Rectangle {
 
             Label {
                 text: {
-                    if (app.sipRegistered) return "已注册"
-                    if (appConfig && appConfig.sipServer === "") return "未配置"
-                    return "未注册"
+                    if (app.sipRegistered) return "Registered"
+                    if (appConfig && appConfig.sipServer === "") return "Not configured"
+                    return "Unregistered"
                 }
                 font.pixelSize: 13
                 color: "#2C3E50"
-            }
-
-            // SIP URI
-            Label {
-                text: app.account ? app.account.sipUri : ""
-                font.pixelSize: 12
-                color: "#7F8C8D"
-                visible: app.sipRegistered
             }
         }
 
@@ -59,11 +51,11 @@ Rectangle {
             visible: callManager.hasActiveCall
         }
 
-        // 当前时间
+        // 当前注册账号
         Label {
-            text: Qt.formatTime(new Date(), "hh:mm")
-            font.pixelSize: 13
-            color: "#2C3E50"
+            text: app.account && app.account.sipUri !== "" ? app.account.sipUri : "Not configured"
+            font.pixelSize: 12
+            color: "#7F8C8D"
         }
     }
 }

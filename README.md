@@ -22,6 +22,21 @@
   通过自定义 pjsip 模块拦截未订阅的 NOTIFY（协议栈默认回 500），
   回 `200 OK` 并接听振铃中的来电
 
+### 通话录音
+
+- 通话建立后自动录音（PJSIP `AudioMediaRecorder`，录制双向混音）
+- 录音按天分目录：`~/Documents/voice9-phone/record/YYYYMMDD/`
+- 文件名格式：`2026-08-18_22-38-00_主叫_被叫_标识.wav`
+  - 标识优先取 INVITE 携带的 `V9-CALL-ID` 头（Kamailio 透传），未携带时回退到毫秒时间戳
+  - 来电：对方为主叫、本地账号为被叫；去电反之
+- 录音默认保留最近 30 天，过期自动清理
+
+### 日志与存储
+
+- 日志按天生成文件：`~/Documents/voice9-phone/logs/20260818.log`
+- 日志默认保留最近 5 天，运行中每分钟检测日期切换并清理过期文件
+- 收到的 SIP 请求打印日志：INVITE 打印完整消息（含 SDP），BYE/ACK/CANCEL 等打印请求摘要
+
 ### 数据与配置
 
 - 通话记录（来电/去电/时长，持久化存储）
@@ -34,6 +49,11 @@
 
 - QML 实现：拨号盘、通话界面（含状态栏、操作按钮、视频预览）、
   通话记录、联系人、设置五个视图
+- 通话界面为 Linphone 风格深色设计：顶部计时徽标、中间头像/联系人信息、
+  底部圆形操作按钮（静音/扬声器/视频/保持/挂断）、来电接听/拒绝、
+  更多菜单（转接、DTMF）
+- 状态栏右上角显示当前注册账号（SIP URI）
+- 注册/注销合并为单个切换按钮（按状态显示 Register / Registering... / Unregister / Re-register）
 
 ## 系统要求
 
@@ -99,7 +119,7 @@ voice9-phone/
 │   ├── media/              # 音视频设备管理
 │   ├── ui/                 # QML 界面与数据模型
 │   ├── config/             # 配置管理（QSettings 持久化）
-│   └── utils/              # 工具类（日志等）
+│   └── utils/              # 工具类（日志、存储目录管理等）
 ├── resources/              # 资源文件（铃声、图标、翻译）
 └── third_party/pjsip/      # PJSIP 编译脚本与安装目录
 ```
@@ -114,3 +134,7 @@ voice9-phone/
 - **传输层绑定**：TCP 注册时通过 `AccountConfig.sipConfig.transportId`
   绑定 TCP 传输，确保 BYE 等对话内请求从原对话连接发出，
   兼容按 RFC 5626 outbound flow 校验的 SBC
+- **自定义头解析**：来电时从 INVITE 原始消息提取 `V9-CALL-ID` 头
+  （`SipEndpoint::headerValueFromRxData`），用于录音文件命名
+- **存储管理**：`StorageManager` 统一管理日志/录音目录与按保留天数清理，
+  日志 `~/Documents/voice9-phone/logs/`，录音 `~/Documents/voice9-phone/record/`

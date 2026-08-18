@@ -107,6 +107,11 @@ public:
     void setRemoteName(const QString& name) { m_remoteName = name; }
 
     /**
+     * @brief 设置 Kamailio 透传的 V9-CALL-ID（用于录音文件命名）
+     */
+    void setCallIdTag(const QString& tag) { m_callIdTag = tag; }
+
+    /**
      * @brief 置为振铃状态（来电时由 CallManager 调用）
      */
     void setRinging() { setCallState(CallState::Ringing); }
@@ -146,6 +151,10 @@ private:
     void handleAutoAnswer();
     void cancelAutoAnswer();
 
+    // 通话录音
+    void startRecording(pjsua2::AudioMedia& callAudio);
+    void stopRecording();
+
     CallState m_callState = CallState::Idle;
     CallDirection m_direction = CallDirection::Outgoing;
     QString m_remoteNumber;
@@ -161,4 +170,9 @@ private:
 
     QTimer* m_autoAnswerTimer = nullptr;
     int m_autoAnswerCountdown = 0;
+
+    // 录音
+    pjsua2::AudioMediaRecorder* m_recorder = nullptr;
+    QString m_recordingFilePath;
+    QString m_callIdTag;
 };

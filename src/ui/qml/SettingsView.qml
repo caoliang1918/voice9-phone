@@ -7,6 +7,12 @@ import QtMultimedia
 Item {
     id: settingsView
 
+    // SIP 注册状态常量（对应 SipAccount::RegState 枚举值）
+    readonly property int regStateUnregistered: 0
+    readonly property int regStateRegistering: 1
+    readonly property int regStateRegistered: 2
+    readonly property int regStateFailed: 3
+
     Flickable {
         anchors.fill: parent
         contentHeight: settingsColumn.height + 32
@@ -72,31 +78,36 @@ Item {
                 }
             }
 
-            // 注册/注销按钮
-            RowLayout {
+            // 注册/注销切换按钮
+            Button {
                 Layout.alignment: Qt.AlignHCenter
-                spacing: 16
+                Layout.preferredWidth: 200
+                font.pixelSize: 16
+                font.bold: true
 
-                Button {
-                    text: app.sipRegistered ? "已注册" : "注册"
-                    enabled: !app.sipRegistered && appConfig.sipServer !== "" && appConfig.sipUsername !== ""
-                    Material.background: Material.Green
-                    onClicked: app.registerSipAccount()
+                // 未填写账号信息时不可用；注册过程中禁用，避免重复点击
+                enabled: appConfig.sipServer !== "" && appConfig.sipUsername !== ""
+                         && app.sipRegState !== regStateRegistering
+
+                text: {
+                    if (app.sipRegState === regStateRegistered) return "Unregister"
+                    if (app.sipRegState === regStateRegistering) return "Registering..."
+                    if (app.sipRegState === regStateFailed) return "Re-register"
+                    return "Register"
                 }
 
-                Button {
-                    text: "注销"
-                    enabled: app.sipRegistered
-                    Material.background: Material.Red
-                    flat: true
-                    onClicked: app.unregisterSipAccount()
+                Material.background: {
+                    if (app.sipRegState === regStateRegistered) return Material.Red
+                    if (app.sipRegState === regStateFailed) return Material.Orange
+                    return Material.Green
                 }
 
-                Button {
-                    text: "重新连接"
-                    enabled: app.sipRegistered
-                    flat: true
-                    onClicked: app.reconnectSipAccount()
+                onClicked: {
+                    if (app.sipRegState === regStateRegistered) {
+                        app.unregisterSipAccount()
+                    } else {
+                        app.registerSipAccount()
+                    }
                 }
             }
 

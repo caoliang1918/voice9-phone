@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "utils/Logger.h"
+#include "utils/StorageManager.h"
 #include "ui/models/CallHistoryModel.h"
 #include "ui/models/ContactsModel.h"
 
@@ -35,13 +36,16 @@ bool Application::initialize()
     // 1. 初始化日志
     Logger::instance().init();
 
+    // 启动时清理超过保留期的录音（30 天）
+    StorageManager::cleanupRecordings(30);
+
     // 2. 加载配置
     AppConfig::instance().load();
 
     // 3. 初始化 PJSIP
     if (!SipEndpoint::instance().initialize()) {
         LOG_ERROR("Failed to initialize PJSIP endpoint");
-        emit initializationFailed("SIP 协议栈初始化失败");
+        emit initializationFailed("SIP stack initialization failed");
         return false;
     }
 
@@ -132,15 +136,22 @@ void Application::unregisterSipAccount()
     }
 }
 
-void Application::reconnectSipAccount()
-{
-    unregisterSipAccount();
-    registerSipAccount();
-}
-
 bool Application::sipRegistered() const
 {
     return m_account && m_account->regState() == SipAccount::RegState::Registered;
+}
+
+int Application::sipRegState() const
+{
+    if (!m_account) {
+        return static_cast<int>(SipAccount::RegState::Unregistered);
+    }
+    return static_cast<int>(m_account->regState());
+}
+
+QString Application::sipRegStateText() const
+{
+    return m_account ? m_account->regStateText() : QStringLiteral("Unregistered");
 }
 
 void Application::setupConnections()

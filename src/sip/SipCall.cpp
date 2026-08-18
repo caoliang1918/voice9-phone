@@ -2,8 +2,12 @@
 #include "CallManager.h"
 #include "config/AppConfig.h"
 #include "utils/Logger.h"
+#include "utils/StorageManager.h"
 
 #include <chrono>
+#include <QDateTime>
+#include <QDir>
+#include <QTime>
 
 // 根据号码构建完整 SIP URI（域名未配置时回退到服务器地址）
 // 必须携带端口和传输协议，否则 PJSIP 默认用 5060/UDP，与注册服务器不一致
@@ -36,6 +40,7 @@ SipCall::~SipCall()
 {
     stopDurationTimer();
     cancelAutoAnswer();
+    stopRecording();
 }
 
 // ─── 通话操作 ────────────────────────────────────────────────────────────────
@@ -267,6 +272,7 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
     case PJSIP_INV_STATE_DISCONNECTED:
         stopDurationTimer();
         cancelAutoAnswer();
+        stopRecording();
         // 记录断开原因（SIP 状态码 + 原因文本）
         m_disconnectCode = ci.lastStatusCode;
         m_disconnectReason = QString::fromStdString(ci.lastReason);
@@ -314,6 +320,11 @@ void SipCall::onCallMediaState(pjsua2::OnCallMediaStateParam& prm)
                     // 建立正确的连接：麦克风 → 通话音频 → 扬声器
                     captureMedia.startTransmit(audMed);
                     audMed.startTransmit(playbackMedia);
+
+                    // 通话建立后开始录音（通话音频含双向混音）
+                    if (!m_recorder) {
+                        startRecording(audMed);
+                    }
 
                 } catch (const pjsua2::Error& err) {
                     LOG_ERROR("Failed to setup audio routing: " + QString::fromStdString(err.reason));
@@ -413,4 +424,69 @@ void SipCall::cancelAutoAnswer()
         m_autoAnswerTimer = nullptr;
         LOG_INFO("Auto-answer cancelled");
     }
+}
+
+// ─── 通话录音 ────────────────────────────────────────────────────────────────
+
+void SipCall::startRecording(pjsua2::AudioMedia& callAudio)
+{
+    try {
+        QString dir = StorageManager::dailyRecordDir();
+
+        // 文件名: 时分秒_主叫_被叫_<V9-CALL-ID 或 毫秒时间戳>.wav
+        QString caller;
+        QString callee;
+        if (m_direction == CallDirection::Incoming) {
+            caller = m_remoteNumber;                                     // 对方为主叫
+            callee = AppConfig::instance().sipUsername();                // 本地账号为被叫
+        } else {
+            caller = AppConfig::instance().sipUsername();                // 本地账号为主叫
+            callee = m_remoteNumber;                                     // 对方为被叫
+        }
+
+        // 优先使用 Kamailio 透传的 V9-CALL-ID，未携带则回退到毫秒时间戳
+        QString idPart = !m_callIdTag.isEmpty()
+            ? StorageManager::sanitizeFileName(m_callIdTag)
+            : QString::number(QDateTime::currentMSecsSinceEpoch());
+
+        QString timePrefix = QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss");
+        QString fileName = timePrefix + "_" +
+                           StorageManager::sanitizeFileName(caller) + "_" +
+                           StorageManager::sanitizeFileName(callee) + "_" +
+                           idPart + ".wav";
+
+        m_recordingFilePath = dir + "/" + fileName;
+
+        m_recorder = new pjsua2::AudioMediaRecorder();
+        m_recorder->createRecorder(m_recordingFilePath.toStdString());
+        // 通话音频 → 录音文件（含双方语音）
+        callAudio.startTransmit(*m_recorder);
+
+        LOG_INFO("Recording started: " + m_recordingFilePath);
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to start recording: " + QString::fromStdString(err.reason));
+        if (m_recorder) {
+            delete m_recorder;
+            m_recorder = nullptr;
+        }
+        m_recordingFilePath.clear();
+    }
+}
+
+void SipCall::stopRecording()
+{
+    if (!m_recorder) {
+        return;
+    }
+
+    // 销毁 recorder 会断开与会议桥的连接并关闭文件
+    delete m_recorder;
+    m_recorder = nullptr;
+
+    LOG_INFO("Recording stopped: " + m_recordingFilePath);
+    m_recordingFilePath.clear();
+
+    // 录音结束后清理超过保留期（30 天）的历史目录
+    StorageManager::cleanupRecordings(30);
 }

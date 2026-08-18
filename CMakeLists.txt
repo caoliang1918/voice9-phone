@@ -53,6 +53,8 @@ if(PkgConfig_FOUND)
         # 将 "-framework XXX" 合并为 "-Wl,-framework,XXX"，避免参数列表拆分后失效
         string(REPLACE "-framework " "-Wl,-framework," PJPROJECT_STATIC_LIBS "${PJPROJECT_STATIC_LIBS}")
         separate_arguments(_pj_static_flags UNIX_COMMAND "${PJPROJECT_STATIC_LIBS}")
+        # pc 文件未列全 FFmpeg 组件，补齐视频编解码需要的库
+        list(APPEND _pj_static_flags -L/opt/homebrew/lib -lavcodec -lavformat -lswresample)
     endif()
 endif()
 
@@ -90,6 +92,7 @@ set(SOURCES
     src/media/MediaController.cpp
     src/config/AppConfig.cpp
     src/utils/Logger.cpp
+    src/utils/StorageManager.cpp
     src/ui/models/CallHistoryModel.cpp
     src/ui/models/ContactsModel.cpp
 )
@@ -105,6 +108,7 @@ set(HEADERS
     src/media/MediaController.h
     src/config/AppConfig.h
     src/utils/Logger.h
+    src/utils/StorageManager.h
     src/ui/models/CallHistoryModel.h
     src/ui/models/ContactsModel.h
 )

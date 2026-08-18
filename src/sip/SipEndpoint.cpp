@@ -7,6 +7,8 @@
 #include <pjsip/sip_util.h>
 #include <pjsua-lib/pjsua.h>
 
+#include <QByteArray>
+
 // 自定义模块：拦截 PJSIP 内置 dialog usage 不处理的 NOTIFY 请求
 // （否则 pjsua 会自动回复 500 Unhandled by dialog usages）。
 // 优先级设在事务层之后、UA/dialog usage 层之前，确保先于默认 500 逻辑收到请求。
@@ -16,6 +18,24 @@ static pjsip_module s_notifyModule;
 static pj_bool_t voice9NotifyOnRxRequest(pjsip_rx_data* rdata)
 {
     return SipEndpoint::instance().handleRawRxRequest(rdata);
+}
+
+// 将 pjsip 消息序列化为字符串（缓冲不足时自动扩容，便于打印完整 INVITE/SDP）
+static QString printPjsipMsg(const pjsip_msg* msg)
+{
+    if (!msg) {
+        return QString();
+    }
+    int size = 4096;
+    while (size <= 256 * 1024) {
+        QByteArray buf(size, Qt::Uninitialized);
+        pj_ssize_t printed = pjsip_msg_print(msg, buf.data(), static_cast<pj_size_t>(size));
+        if (printed >= 0) {
+            return QString::fromUtf8(buf.constData(), static_cast<int>(printed));
+        }
+        size *= 2;
+    }
+    return QString();
 }
 
 SipEndpoint::SipEndpoint(QObject* parent)
@@ -49,7 +69,7 @@ bool SipEndpoint::initialize()
         // 配置 Endpoint 参数（传输层在下方通过 transportCreate 单独创建）
         pjsua2::EpConfig epConfig;
 
-        // 日志配置
+        // 日志配置 - 使用 PJSIP 内置日志（排查信令问题时可临时调到 5 输出完整报文）
         epConfig.logConfig.level = 3;
         epConfig.logConfig.consoleLevel = 2;
 
@@ -226,6 +246,21 @@ pj_bool_t SipEndpoint::handleRawRxRequest(pjsip_rx_data* rdata)
     if (msg->type != PJSIP_REQUEST_MSG) {
         return PJ_FALSE;
     }
+
+    // 打印收到的请求日志：INVITE 打印完整消息（含 SDP），其他方法打印摘要
+    QString method = QString::fromUtf8(msg->line.req.method.name.ptr,
+                                       msg->line.req.method.name.slen);
+    if (method.compare("INVITE", Qt::CaseInsensitive) == 0) {
+        LOG_INFO("Received INVITE:\n" + printPjsipMsg(msg));
+    } else {
+        QString callId = headerValueFromRxData(rdata, "Call-ID");
+        QString log = "Received request: " + method;
+        if (!callId.isEmpty()) {
+            log += " call-id=" + callId;
+        }
+        LOG_INFO(log);
+    }
+
     // NOTIFY 不在 pjsip_method_e 标准枚举中，解析为 OTHER + 方法名字符串
     if (msg->line.req.method.id != PJSIP_OTHER_METHOD ||
         pj_stricmp2(&msg->line.req.method.name, "NOTIFY") != 0) {
@@ -258,4 +293,24 @@ pj_bool_t SipEndpoint::handleRawRxRequest(pjsip_rx_data* rdata)
              + "), responded 200 OK");
     emit notifyReceived(event);
     return PJ_TRUE; // 已处理，不再继续分发
+}
+
+QString SipEndpoint::headerValueFromRxData(const void* pjRxData, const char* hdrName)
+{
+    if (!pjRxData || !hdrName) {
+        return QString();
+    }
+    const auto* rdata = static_cast<const pjsip_rx_data*>(pjRxData);
+    if (!rdata || !rdata->msg_info.msg) {
+        return QString();
+    }
+
+    // 非标准头会被解析为 generic string hdr（如 V9-CALL-ID: xxx）
+    pj_str_t hname = pj_str(const_cast<char*>(hdrName));
+    auto* hdr = static_cast<pjsip_generic_string_hdr*>(
+        pjsip_msg_find_hdr_by_name(rdata->msg_info.msg, &hname, nullptr));
+    if (!hdr) {
+        return QString();
+    }
+    return QString::fromUtf8(hdr->hvalue.ptr, hdr->hvalue.slen).trimmed();
 }

@@ -63,13 +63,13 @@ void CallManager::makeCall(const QString& number)
 {
     if (!m_account) {
         LOG_ERROR("No SIP account configured");
-        emit callFailed(QStringLiteral("未配置 SIP 账户"));
+        emit callFailed(QStringLiteral("No SIP account configured"));
         return;
     }
 
     if (m_activeCall) {
         LOG_WARNING("Already in a call, cannot make a new one");
-        emit callFailed(QStringLiteral("当前正在通话中"));
+        emit callFailed(QStringLiteral("Already in a call"));
         return;
     }
 
@@ -94,7 +94,7 @@ void CallManager::makeCall(const QString& number)
         m_callPool.removeOne(call);
         call->deleteLater();
         LOG_ERROR("Failed to initiate outgoing call to: " + number);
-        emit callFailed(QStringLiteral("呼叫发起失败，请检查网络"));
+        emit callFailed(QStringLiteral("Failed to initiate call, please check network"));
         emit callStateChanged();
         return;
     }
@@ -230,19 +230,19 @@ bool CallManager::autoAnswering() const
 QString CallManager::callStateText() const
 {
     if (!m_activeCall) {
-        return "空闲";
+        return "Idle";
     }
 
     switch (m_activeCall->callState()) {
-    case SipCall::CallState::Calling:      return "正在呼叫...";
-    case SipCall::CallState::Ringing:      return "来电振铃...";
-    case SipCall::CallState::Connecting:   return "正在连接...";
-    case SipCall::CallState::Connected:    return "通话中";
-    case SipCall::CallState::OnHold:       return "保持中";
-    case SipCall::CallState::Transferring: return "转接中...";
-    case SipCall::CallState::Disconnecting: return "正在挂断...";
-    case SipCall::CallState::Disconnected: return "已挂断";
-    default: return "空闲";
+    case SipCall::CallState::Calling:      return "Calling...";
+    case SipCall::CallState::Ringing:      return "Incoming call...";
+    case SipCall::CallState::Connecting:   return "Connecting...";
+    case SipCall::CallState::Connected:    return "In call";
+    case SipCall::CallState::OnHold:       return "On hold";
+    case SipCall::CallState::Transferring: return "Transferring...";
+    case SipCall::CallState::Disconnecting: return "Hanging up...";
+    case SipCall::CallState::Disconnected: return "Disconnected";
+    default: return "Idle";
     }
 }
 
@@ -255,6 +255,11 @@ void CallManager::clearCallHistory()
 }
 
 void CallManager::handleIncomingCall(int callId)
+{
+    handleIncomingCall(callId, QString());
+}
+
+void CallManager::handleIncomingCall(int callId, const QString& v9CallId)
 {
     if (!m_account) {
         LOG_ERROR("No SIP account for incoming call");
@@ -305,6 +310,7 @@ void CallManager::handleIncomingCall(int callId)
 
     call->setRemoteNumber(fromNumber);
     call->setRemoteName(fromNumber);
+    call->setCallIdTag(v9CallId);
     call->setRinging();
     call->sendRinging();
     m_callPool.append(call);
@@ -345,24 +351,24 @@ void CallManager::onCallEnded(int callId, const QString& number, int duration)
         QString reason = endedCall->disconnectReason();
         QString msg;
         if (code == 0) {
-            msg = QStringLiteral("呼叫失败，对方无响应");
+            msg = QStringLiteral("Call failed, no response from remote");
         } else if (code == 404 || code == 603) {
-            msg = QStringLiteral("号码 %1 不存在").arg(number);
+            msg = QStringLiteral("Number %1 does not exist").arg(number);
         } else if (code == 403 || code == 401) {
-            msg = QStringLiteral("呼叫被拒绝（权限不足）");
+            msg = QStringLiteral("Call rejected (insufficient permissions)");
         } else if (code == 486) {
-            msg = QStringLiteral("对方忙线中");
+            msg = QStringLiteral("Remote is busy");
         } else if (code == 488 || code == 480) {
-            msg = QStringLiteral("对方不在线或无法到达");
+            msg = QStringLiteral("Remote is offline or unreachable");
         } else if (code == 503) {
             // 503 可能附带具体原因（如 Connection refused），优先显示服务器原因
             if (!reason.isEmpty() && reason != "Service Unavailable") {
-                msg = QStringLiteral("服务器拒绝呼叫：%1").arg(reason);
+                msg = QStringLiteral("Server rejected call: %1").arg(reason);
             } else {
-                msg = QStringLiteral("服务暂时不可用");
+                msg = QStringLiteral("Service temporarily unavailable");
             }
         } else {
-            msg = QStringLiteral("呼叫失败 (%1 %2)").arg(code).arg(reason);
+            msg = QStringLiteral("Call failed (%1 %2)").arg(code).arg(reason);
         }
         LOG_WARNING("Outgoing call to " + number + " failed: " + msg);
         emit callFailed(msg);

@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QMutex>
 #include <QDebug>
+#include <QTimer>
 
 /**
  * @brief 简单的日志工具类
@@ -47,10 +48,16 @@ private:
     void writeLog(LogLevel level, const QString& msg, const QString& context);
     QString levelToString(LogLevel level) const;
 
+    // 当天切换日志文件并清理过期日志（日志默认保留最近 5 天）
+    void rollLogFileIfNeeded();
+    void cleanupOldLogs();
+
     LogLevel m_logLevel = Debug;
     QFile m_logFile;
     bool m_fileOutput = false;
+    bool m_dailyRollEnabled = false;
     QMutex m_mutex;
+    QTimer* m_rollTimer = nullptr;
 };
 
 // 便捷宏

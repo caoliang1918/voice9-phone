@@ -25,6 +25,8 @@ class Application : public QObject
     Q_PROPERTY(SipAccount*   account          READ account          CONSTANT)
     Q_PROPERTY(AppConfig*    config           READ config           CONSTANT)
     Q_PROPERTY(bool          sipRegistered    READ sipRegistered    NOTIFY sipRegisteredChanged)
+    Q_PROPERTY(int           sipRegState      READ sipRegState      NOTIFY sipRegisteredChanged)
+    Q_PROPERTY(QString       sipRegStateText  READ sipRegStateText  NOTIFY sipRegisteredChanged)
 
 public:
     explicit Application(QObject* parent = nullptr);
@@ -52,14 +54,11 @@ public:
      */
     Q_INVOKABLE void unregisterSipAccount();
 
-    /**
-     * @brief 重新注册 SIP 账户
-     */
-    Q_INVOKABLE void reconnectSipAccount();
-
     SipAccount* account() const { return m_account.get(); }
     AppConfig* config() { return &AppConfig::instance(); }
     bool sipRegistered() const;
+    int sipRegState() const;
+    QString sipRegStateText() const;
 
 signals:
     void sipRegisteredChanged();

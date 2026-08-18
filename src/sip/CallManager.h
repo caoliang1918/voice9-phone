@@ -93,6 +93,7 @@ public:
     // ─── 内部回调（由 SipAccount/SipCall 调用）─────────────────────────────
 
     void handleIncomingCall(int callId);
+    void handleIncomingCall(int callId, const QString& v9CallId);
     void onCallEnded(int callId, const QString& number, int duration);
 
 signals:

@@ -64,6 +64,14 @@ public:
      */
     pj_bool_t handleRawRxRequest(pjsip_rx_data* rdata);
 
+    /**
+     * @brief 从收到的 SIP 消息中提取指定头的值（供回调中解析自定义头，如 V9-CALL-ID）
+     * @param pjRxData pjsua2 SipRxData::pjRxData 指针（原始 pjsip_rx_data）
+     * @param hdrName 头部名称（如 "V9-CALL-ID"）
+     * @return 头值，未找到返回空字符串
+     */
+    static QString headerValueFromRxData(const void* pjRxData, const char* hdrName);
+
 signals:
     void initializedChanged();
     // 每完成一次 PJSIP 事件轮询后发出，用于驱动通话计时等周期性逻辑

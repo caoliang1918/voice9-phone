@@ -34,7 +34,7 @@ QVariant CallHistoryModel::data(const QModelIndex& index, int role) const
         int mins = entry.durationSeconds / 60;
         int secs = entry.durationSeconds % 60;
         if (entry.durationSeconds == 0) {
-            return entry.direction == "missed" ? "未接" : "0:00";
+            return entry.direction == "missed" ? "Missed" : "0:00";
         }
         return QString("%1:%2").arg(mins).arg(secs, 2, 10, QChar('0'));
     }

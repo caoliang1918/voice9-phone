@@ -14,6 +14,8 @@ class SipAccount : public QObject, public pjsua2::Account
 {
     Q_OBJECT
 
+    Q_PROPERTY(QString sipUri READ sipUri NOTIFY sipUriChanged)
+
 public:
     enum class RegState {
         Unregistered,
@@ -79,6 +81,7 @@ public:
 signals:
     void regStateChanged();
     void incomingCall(int callId, const QString& fromNumber, const QString& fromName);
+    void sipUriChanged();
 
 private:
     void setRegState(RegState state);
