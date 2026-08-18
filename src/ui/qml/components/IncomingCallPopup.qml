@@ -2,16 +2,18 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Window
+import QtQuick.Layouts
 import QtMultimedia
 
 // 来电弹窗：屏幕右下角置顶小窗，振铃时自动弹出，提供接听/挂断按钮。
+// 样式参考 linphone：白色卡片 + 左上角绿色三角 + 圆形头像 + 大号操作按钮。
 // 独立于主窗口，主窗口最小化或未打开时也能提示来电。
 Window {
     id: popupWindow
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
-    width: 320
-    height: 148
+    width: 360
+    height: 180
     x: Screen.desktopAvailableWidth - width - 16
     y: Screen.desktopAvailableHeight - height - 16
 
@@ -27,9 +29,7 @@ Window {
         target: callManager
 
         function onIsRingingChanged() {
-            console.log("[IncomingCallPopup] isRinging changed:", callManager.isRinging)
             if (callManager.isRinging) {
-                // macOS 上应用不在前台时窗口不会自动显示，需显式 show 并激活
                 popupWindow.show()
                 popupWindow.requestActivate()
                 ringSound.play()
@@ -41,7 +41,6 @@ Window {
     }
 
     Component.onCompleted: {
-        console.log("[IncomingCallPopup] created, ringing =", callManager.isRinging)
         if (callManager.isRinging) {
             popupWindow.show()
             popupWindow.requestActivate()
@@ -49,95 +48,231 @@ Window {
         }
     }
 
-    // 卡片背景（圆角）
+    // 主卡片
     Rectangle {
         anchors.fill: parent
         radius: 12
-        color: "#2C3E50"
-        border.color: "#3D566E"
-        border.width: 1
+        color: "#FFFFFF"
 
-        Column {
-            anchors.fill: parent
+        // 左上角绿色三角
+        Canvas {
+            anchors.left: parent.left
+            anchors.top: parent.top
+            width: 36
+            height: 36
+
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.reset()
+                ctx.fillStyle = "#7CB518"
+                ctx.beginPath()
+                ctx.moveTo(0, 0)
+                ctx.lineTo(36, 0)
+                ctx.lineTo(0, 36)
+                ctx.closePath()
+                ctx.fill()
+
+                // 白色箭头 ↙
+                ctx.strokeStyle = "#FFFFFF"
+                ctx.lineWidth = 2
+                ctx.lineCap = "round"
+                ctx.lineJoin = "round"
+                ctx.beginPath()
+                ctx.moveTo(22, 8)
+                ctx.lineTo(10, 20)
+                ctx.moveTo(10, 20)
+                ctx.lineTo(10, 12)
+                ctx.moveTo(10, 20)
+                ctx.lineTo(18, 20)
+                ctx.stroke()
+            }
+        }
+
+        RowLayout {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: buttonsRow.top
             anchors.margins: 16
-            spacing: 12
+            spacing: 14
 
-            // 来电信息：图标 + 主叫名称/号码
-            Row {
-                spacing: 12
+            // 头像：灰色圆形 + 人物剪影
+            Rectangle {
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                Layout.alignment: Qt.AlignVCenter
+                radius: 24
+                color: "#757575"
 
-                Rectangle {
-                    width: 44
-                    height: 44
-                    radius: 22
-                    color: "#27AE60"
+                // 人物剪影（头 + 肩）
+                Item {
+                    anchors.centerIn: parent
+                    width: 28
+                    height: 28
 
-                    Label {
-                        anchors.centerIn: parent
-                        text: "\u260E"
-                        font.pixelSize: 20
-                        color: "white"
+                    // 头
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 2
+                        width: 14
+                        height: 14
+                        radius: 7
+                        color: "#FFFFFF"
                     }
-                }
-
-                Column {
-                    width: 232
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
-
-                    Label {
-                        text: "来电"
-                        color: "#27AE60"
-                        font.pixelSize: 12
-                    }
-                    Label {
-                        text: callManager.remoteName !== ""
-                              ? callManager.remoteName
-                              : callManager.remoteNumber
-                        color: "white"
-                        font.pixelSize: 16
-                        font.bold: true
-                        elide: Text.ElideRight
-                        width: parent.width
-                    }
-                    Label {
-                        text: callManager.remoteName !== ""
-                              ? callManager.remoteNumber
-                              : ""
-                        color: "#95A5A6"
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
-                        width: parent.width
-                        visible: text !== ""
-                        height: visible ? implicitHeight : 0
+                    // 肩
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        width: 24
+                        height: 12
+                        radius: 12
+                        color: "#FFFFFF"
                     }
                 }
             }
 
-            // 接听 / 挂断按钮（横向排列）
-            Row {
-                spacing: 16
-                anchors.horizontalCenter: parent.horizontalCenter
+            // 来电信息
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 2
 
-                RoundButton {
-                    width: 44
-                    height: 44
-                    text: "\u2713"
-                    font.pixelSize: 18
-                    Material.background: "#27AE60"
-                    Material.foreground: "white"
+                Label {
+                    Layout.fillWidth: true
+                    text: callManager.remoteName !== ""
+                          ? callManager.remoteName
+                          : callManager.remoteNumber
+                    color: "#212121"
+                    font.pixelSize: 20
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: {
+                        var num = callManager.remoteNumber
+                        if (num === "") return ""
+                        return "sip:" + num + "@81.71.143.162"
+                    }
+                    color: "#9E9E9E"
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                    visible: text !== ""
+                    Layout.preferredHeight: visible ? implicitHeight : 0
+                }
+            }
+        }
+
+        // 接听 / 挂断按钮
+        Row {
+            id: buttonsRow
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 20
+            spacing: 48
+
+            // 接听按钮（绿色圆形 + 电话图标）
+            Item {
+                width: 60
+                height: 60
+
+                // 阴影
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 56
+                    height: 56
+                    radius: 28
+                    color: "#7CB518"
+                    opacity: 0.3
+                    transform: Translate { y: 3 }
+                }
+
+                // 按钮主体
+                Rectangle {
+                    id: answerBtn
+                    anchors.centerIn: parent
+                    width: 56
+                    height: 56
+                    radius: 28
+                    color: "#7CB518"
+
+                    Behavior on scale {
+                        NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
+                    }
+
+                    // 接听图标
+                    Image {
+                        anchors.centerIn: parent
+                        source: "qrc:/icons/icon_answer.png"
+                        width: 32
+                        height: 32
+                        fillMode: Image.PreserveAspectFit
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    hoverEnabled: true
+                    onEntered: answerBtn.scale = 1.08
+                    onExited: answerBtn.scale = 1.0
+                    onPressed: answerBtn.scale = 0.92
+                    onReleased: answerBtn.scale = hoverEnabled ? 1.08 : 1.0
                     onClicked: {
                         ringSound.stop()
                         callManager.answerCall()
                     }
                 }
-                RoundButton {
-                    width: 44
-                    height: 44
-                    text: "\u2715"
-                    font.pixelSize: 18
-                    Material.background: "#E74C3C"
-                    Material.foreground: "white"
+            }
+
+            // 挂断按钮（红色圆形 + 电话+下箭头图标）
+            Item {
+                width: 60
+                height: 60
+
+                // 阴影
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 56
+                    height: 56
+                    radius: 28
+                    color: "#E74C3C"
+                    opacity: 0.3
+                    transform: Translate { y: 3 }
+                }
+
+                // 按钮主体
+                Rectangle {
+                    id: hangupBtn
+                    anchors.centerIn: parent
+                    width: 56
+                    height: 56
+                    radius: 28
+                    color: "#E74C3C"
+
+                    Behavior on scale {
+                        NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
+                    }
+
+                    // 挂断图标
+                    Image {
+                        anchors.centerIn: parent
+                        source: "qrc:/icons/icon_hangup.png"
+                        width: 32
+                        height: 32
+                        fillMode: Image.PreserveAspectFit
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    hoverEnabled: true
+                    onEntered: hangupBtn.scale = 1.08
+                    onExited: hangupBtn.scale = 1.0
+                    onPressed: hangupBtn.scale = 0.92
+                    onReleased: hangupBtn.scale = hoverEnabled ? 1.08 : 1.0
                     onClicked: {
                         ringSound.stop()
                         callManager.hangupCall()

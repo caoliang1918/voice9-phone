@@ -279,10 +279,36 @@ void SipCall::onCallMediaState(pjsua2::OnCallMediaStateParam& prm)
             if (media.type == PJMEDIA_TYPE_AUDIO) {
                 LOG_INFO("Audio media is active, index=" + QString::number(media.index));
 
-                pjsua2::AudioMedia audMed = this->getAudioMedia(media.index);
-                pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
-                adm.getCaptureDevMedia().startTransmit(audMed);
-                audMed.startTransmit(adm.getPlaybackDevMedia());
+                try {
+                    pjsua2::AudioMedia audMed = this->getAudioMedia(media.index);
+                    pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+
+                    int captureDev = adm.getCaptureDev();
+                    int playbackDev = adm.getPlaybackDev();
+                    LOG_INFO("Audio routing: capture=" + QString::number(captureDev) +
+                             " playback=" + QString::number(playbackDev));
+
+                    // 彻底清理所有可能的音频连接，避免本地环回
+                    pjsua2::AudioMedia& captureMedia = adm.getCaptureDevMedia();
+                    pjsua2::AudioMedia& playbackMedia = adm.getPlaybackDevMedia();
+
+                    // 停止所有可能的连接
+                    try { captureMedia.stopTransmit(audMed); } catch (...) {}
+                    try { audMed.stopTransmit(playbackMedia); } catch (...) {}
+                    try { captureMedia.stopTransmit(playbackMedia); } catch (...) {}  // 关键：停止 capture → playback 直连
+                    try { playbackMedia.stopTransmit(audMed); } catch (...) {}
+                    try { audMed.stopTransmit(captureMedia); } catch (...) {}
+
+                    // 建立正确的连接：麦克风 → 通话音频 → 扬声器
+                    captureMedia.startTransmit(audMed);
+                    LOG_INFO("Capture → Call audio media connected");
+
+                    audMed.startTransmit(playbackMedia);
+                    LOG_INFO("Call audio media → Playback connected");
+
+                } catch (const pjsua2::Error& err) {
+                    LOG_ERROR("Failed to setup audio routing: " + QString::fromStdString(err.reason));
+                }
             }
             else if (media.type == PJMEDIA_TYPE_VIDEO) {
                 LOG_INFO("Video media is active, index=" + QString::number(media.index));

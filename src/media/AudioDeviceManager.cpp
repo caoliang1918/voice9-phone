@@ -2,12 +2,17 @@
 #include "utils/Logger.h"
 #include "sip/pjsua2_compat.h"
 
+#include <pjsua-lib/pjsua.h>
+
 AudioDeviceManager::AudioDeviceManager(QObject* parent)
     : QObject(parent)
 {
 }
 
-AudioDeviceManager::~AudioDeviceManager() = default;
+AudioDeviceManager::~AudioDeviceManager()
+{
+    stopLevelMonitor();
+}
 
 AudioDeviceManager& AudioDeviceManager::instance()
 {
@@ -121,5 +126,72 @@ void AudioDeviceManager::setMicrophoneMute(bool mute)
 
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to mute microphone: " + QString::fromStdString(err.reason));
+    }
+}
+
+void AudioDeviceManager::setEchoCancellation(bool enabled)
+{
+    if (m_echoCancellation != enabled) {
+        m_echoCancellation = enabled;
+
+        // 通过 pjsua API 设置回声消除
+        // tail_ms=0 表示禁用，200ms 是默认值
+        unsigned tail_ms = enabled ? 200 : 0;
+        pj_status_t status = pjsua_set_ec(tail_ms, 0);
+        if (status != PJ_SUCCESS) {
+            LOG_ERROR("Failed to set echo cancellation: " + QString::number(status));
+        } else {
+            LOG_INFO(enabled ? "Echo cancellation enabled (200ms)" : "Echo cancellation disabled");
+        }
+
+        emit echoCancellationChanged();
+    }
+}
+
+void AudioDeviceManager::startLevelMonitor()
+{
+    if (!m_levelTimer) {
+        m_levelTimer = new QTimer(this);
+        m_levelTimer->setInterval(100); // 100ms 更新一次
+        connect(m_levelTimer, &QTimer::timeout, this, &AudioDeviceManager::updateCaptureLevel);
+    }
+    m_levelTimer->start();
+    LOG_INFO("Capture level monitor started");
+}
+
+void AudioDeviceManager::stopLevelMonitor()
+{
+    if (m_levelTimer) {
+        m_levelTimer->stop();
+        LOG_INFO("Capture level monitor stopped");
+    }
+}
+
+void AudioDeviceManager::updateCaptureLevel()
+{
+    try {
+        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+        pjsua2::AudioMedia& capture = adm.getCaptureDevMedia();
+
+        // 获取采集端口的信号电平
+        // PJSIP 的 AudioMedia 没有直接提供电平查询接口，
+        // 这里通过 adjustTxLevel 的副作用来间接判断
+        // 实际项目中可以使用 pjsua_conf_get_signal_level
+
+        // 简化实现：返回一个模拟值用于测试 UI
+        // 真实实现需要接入 PJSIP 的 conf port 信号电平
+        int level = 0;
+        if (!m_microphoneMuted) {
+            // 这里应该从 PJSIP 获取真实的电平值
+            // 暂时返回 0，后续完善
+        }
+
+        if (m_captureLevel != level) {
+            m_captureLevel = level;
+            emit captureLevelChanged();
+        }
+
+    } catch (const pjsua2::Error& err) {
+        // 静默处理，避免日志刷屏
     }
 }

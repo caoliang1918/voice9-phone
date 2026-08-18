@@ -4,12 +4,13 @@
 #include <QString>
 #include <QStringList>
 #include <QList>
+#include <QTimer>
 
 /**
  * @brief 音频设备管理
  *
  * 枚举和管理系统音频输入/输出设备。
- * 提供设备切换和静音控制。
+ * 提供设备切换、静音控制和麦克风电平监测。
  */
 class AudioDeviceManager : public QObject
 {
@@ -19,6 +20,8 @@ class AudioDeviceManager : public QObject
     Q_PROPERTY(QStringList playbackDevices READ playbackDevices NOTIFY devicesChanged)
     Q_PROPERTY(int currentCaptureDevice    READ currentCaptureDevice    NOTIFY currentDeviceChanged)
     Q_PROPERTY(int currentPlaybackDevice   READ currentPlaybackDevice   NOTIFY currentDeviceChanged)
+    Q_PROPERTY(int captureLevel            READ captureLevel            NOTIFY captureLevelChanged)
+    Q_PROPERTY(bool echoCancellation       READ echoCancellation WRITE setEchoCancellation NOTIFY echoCancellationChanged)
 
 public:
     explicit AudioDeviceManager(QObject* parent = nullptr);
@@ -48,6 +51,10 @@ public:
 
     int currentCaptureDevice() const { return m_currentCaptureDevice; }
     int currentPlaybackDevice() const { return m_currentPlaybackDevice; }
+    int captureLevel() const { return m_captureLevel; }
+
+    bool echoCancellation() const { return m_echoCancellation; }
+    void setEchoCancellation(bool enabled);
 
     /**
      * @brief 设置当前使用的音频采集设备
@@ -69,18 +76,31 @@ public:
      */
     Q_INVOKABLE void setMicrophoneMute(bool mute);
 
+    /**
+     * @brief 启动/停止麦克风电平监测
+     */
+    Q_INVOKABLE void startLevelMonitor();
+    Q_INVOKABLE void stopLevelMonitor();
+
     bool isSpeakerMuted() const { return m_speakerMuted; }
     bool isMicrophoneMuted() const { return m_microphoneMuted; }
 
 signals:
     void devicesChanged();
     void currentDeviceChanged();
+    void captureLevelChanged();
+    void echoCancellationChanged();
 
 private:
+    void updateCaptureLevel();
+
     QStringList m_captureDevices;
     QStringList m_playbackDevices;
     int m_currentCaptureDevice = 0;
     int m_currentPlaybackDevice = 0;
+    int m_captureLevel = 0;
     bool m_speakerMuted = false;
     bool m_microphoneMuted = false;
+    bool m_echoCancellation = true;
+    QTimer* m_levelTimer = nullptr;
 };

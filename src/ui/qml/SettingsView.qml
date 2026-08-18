@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtMultimedia
 
 Item {
     id: settingsView
@@ -25,7 +26,7 @@ Item {
                 font.bold: true
             }
 
-            // ─── SIP 账户设置 ─────────────────────────────────────────────
+            // ── SIP 账户设置 ─────────────────────────────────────────────
             GroupBox {
                 title: "SIP 账户"
                 Layout.fillWidth: true
@@ -99,6 +100,153 @@ Item {
                 }
             }
 
+            // ─── 音频参数设置 ─────────────────────────────────────────────
+            GroupBox {
+                title: "音频参数"
+                Layout.fillWidth: true
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 16
+
+                    // 播放设备
+                    RowLayout {
+                        Label {
+                            text: "播放设备:"
+                            Layout.preferredWidth: 120
+                        }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            model: audioDeviceManager.playbackDevices
+                            currentIndex: audioDeviceManager.currentPlaybackDevice
+                            onActivated: audioDeviceManager.setPlaybackDevice(index)
+                        }
+                    }
+
+                    // 播放增益
+                    RowLayout {
+                        Label {
+                            text: "播放增益:"
+                            Layout.preferredWidth: 120
+                        }
+                        Slider {
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 100
+                            value: 80
+                        }
+                    }
+
+                    // 采集设备
+                    RowLayout {
+                        Label {
+                            text: "采集设备:"
+                            Layout.preferredWidth: 120
+                        }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            model: audioDeviceManager.captureDevices
+                            currentIndex: audioDeviceManager.currentCaptureDevice
+                            onActivated: audioDeviceManager.setCaptureDevice(index)
+                        }
+                    }
+
+                    // 采集增益
+                    RowLayout {
+                        Label {
+                            text: "采集增益:"
+                            Layout.preferredWidth: 120
+                        }
+                        Slider {
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 100
+                            value: 80
+                        }
+                    }
+
+                    // 采集电平指示
+                    RowLayout {
+                        Label {
+                            text: "采集电平:"
+                            Layout.preferredWidth: 120
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 12
+                            radius: 6
+                            color: "#E0E0E0"
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                width: parent.width * (audioDeviceManager.captureLevel / 100)
+                                radius: 6
+                                color: audioDeviceManager.captureLevel > 80 ? "#E74C3C" :
+                                       audioDeviceManager.captureLevel > 50 ? "#F39C12" : "#2ECC71"
+
+                                Behavior on width {
+                                    NumberAnimation { duration: 100 }
+                                }
+                            }
+                        }
+                    }
+
+                    // 回铃音设备
+                    RowLayout {
+                        Label {
+                            text: "回铃音设备:"
+                            Layout.preferredWidth: 120
+                        }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            model: audioDeviceManager.playbackDevices
+                            currentIndex: audioDeviceManager.currentPlaybackDevice
+                            onActivated: audioDeviceManager.setPlaybackDevice(index)
+                        }
+                    }
+
+                    // 回铃音
+                    RowLayout {
+                        Label {
+                            text: "回铃音:"
+                            Layout.preferredWidth: 120
+                        }
+                        TextField {
+                            Layout.fillWidth: true
+                            text: "ring.wav"
+                            readOnly: true
+                        }
+                        Button {
+                            text: "▶"
+                            onClicked: {
+                                // 播放测试铃声
+                                console.log("Play ring tone")
+                            }
+                        }
+                    }
+
+                    // 回声消除
+                    RowLayout {
+                        Label {
+                            text: "启用回声消除:"
+                            Layout.fillWidth: true
+                        }
+                        Switch {
+                            checked: audioDeviceManager.echoCancellation
+                            onToggled: audioDeviceManager.setEchoCancellation(checked)
+                        }
+                        Button {
+                            text: "校准"
+                            onClicked: {
+                                console.log("Start echo calibration")
+                            }
+                        }
+                    }
+                }
+            }
+
             // ─── 自动应答设置 ─────────────────────────────────────────────
             GroupBox {
                 title: "自动应答"
@@ -130,43 +278,6 @@ Item {
                             to: 30
                             value: appConfig.autoAnswerDelay
                             onValueModified: appConfig.autoAnswerDelay = value
-                        }
-                    }
-                }
-            }
-
-            // ─── 音频设备设置 ─────────────────────────────────────────────
-            GroupBox {
-                title: "音频设备"
-                Layout.fillWidth: true
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    spacing: 12
-
-                    RowLayout {
-                        Label {
-                            text: "麦克风:"
-                            Layout.preferredWidth: 100
-                        }
-                        ComboBox {
-                            Layout.fillWidth: true
-                            model: audioDeviceManager.captureDevices
-                            currentIndex: audioDeviceManager.currentCaptureDevice
-                            onActivated: audioDeviceManager.setCaptureDevice(index)
-                        }
-                    }
-
-                    RowLayout {
-                        Label {
-                            text: "扬声器:"
-                            Layout.preferredWidth: 100
-                        }
-                        ComboBox {
-                            Layout.fillWidth: true
-                            model: audioDeviceManager.playbackDevices
-                            currentIndex: audioDeviceManager.currentPlaybackDevice
-                            onActivated: audioDeviceManager.setPlaybackDevice(index)
                         }
                     }
                 }
@@ -239,5 +350,15 @@ Item {
 
             Item { Layout.preferredHeight: 20 }
         }
+    }
+
+    Component.onCompleted: {
+        // 进入设置页面时启动电平监测
+        audioDeviceManager.startLevelMonitor()
+    }
+
+    Component.onDestruction: {
+        // 离开设置页面时停止电平监测
+        audioDeviceManager.stopLevelMonitor()
     }
 }
