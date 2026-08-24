@@ -121,7 +121,8 @@ void Application::registerSipAccount()
         cfg.sipServer(),
         cfg.sipUsername(),
         cfg.sipPassword(),
-        cfg.transport()
+        cfg.transport(),
+        cfg.sipDisplayName()
     );
 
     if (!ok) {

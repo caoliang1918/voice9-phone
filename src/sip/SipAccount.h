@@ -39,7 +39,8 @@ public:
      */
     bool configure(const QString& server,
                    const QString& username, const QString& password,
-                   const QString& transport = "UDP");
+                   const QString& transport = "UDP",
+                   const QString& displayName = QString());
 
     /**
      * @brief 注销账户

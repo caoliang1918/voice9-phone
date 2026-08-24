@@ -59,6 +59,15 @@ Item {
                         onEditingFinished: appConfig.sipUsername = text
                     }
 
+                    // 显示名称（可选，参考 Linphone）：非空时注册标识为 "名称" <sip:...>
+                    Label { text: "显示名称(可选):" }
+                    TextField {
+                        Layout.fillWidth: true
+                        text: appConfig.sipDisplayName
+                        placeholderText: "display name"
+                        onEditingFinished: appConfig.sipDisplayName = text
+                    }
+
                     Label { text: "密码:" }
                     TextField {
                         Layout.fillWidth: true
@@ -72,7 +81,10 @@ Item {
                     ComboBox {
                         Layout.fillWidth: true
                         model: ["UDP", "TCP", "TLS"]
-                        currentIndex: find(appConfig.transport)
+                        // currentIndex 早期求值时模型可能未就绪导致空白，
+                        // 组件完成后显式同步一次；后续配置变化靠绑定自动跟随
+                        currentIndex: indexOfValue(appConfig.transport)
+                        Component.onCompleted: currentIndex = indexOfValue(appConfig.transport)
                         onActivated: appConfig.transport = currentText
                     }
                 }

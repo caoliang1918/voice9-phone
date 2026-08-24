@@ -21,6 +21,7 @@ class AppConfig : public QObject
     // SIP 账户属性
     Q_PROPERTY(QString sipServer   READ sipServer   WRITE setSipServer   NOTIFY sipServerChanged)
     Q_PROPERTY(QString sipUsername READ sipUsername WRITE setSipUsername NOTIFY sipUsernameChanged)
+    Q_PROPERTY(QString sipDisplayName READ sipDisplayName WRITE setSipDisplayName NOTIFY sipDisplayNameChanged)
     Q_PROPERTY(QString sipPassword READ sipPassword WRITE setSipPassword NOTIFY sipPasswordChanged)
     Q_PROPERTY(QString transport   READ transport   WRITE setTransport   NOTIFY transportChanged)
 
@@ -51,6 +52,9 @@ public:
 
     QString sipUsername() const { return m_sipUsername; }
     void setSipUsername(const QString& username);
+
+    QString sipDisplayName() const { return m_sipDisplayName; }
+    void setSipDisplayName(const QString& displayName);
 
     QString sipPassword() const { return m_sipPassword; }
     void setSipPassword(const QString& password);
@@ -90,6 +94,7 @@ public:
 signals:
     void sipServerChanged();
     void sipUsernameChanged();
+    void sipDisplayNameChanged();
     void sipPasswordChanged();
     void transportChanged();
     void autoAnswerEnabledChanged();
@@ -106,8 +111,9 @@ private:
     // SIP
     QString m_sipServer;
     QString m_sipUsername;
+    QString m_sipDisplayName;
     QString m_sipPassword;
-    QString m_transport = "UDP";
+    QString m_transport = "TCP";
 
     // 自动应答
     bool m_autoAnswerEnabled = false;

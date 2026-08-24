@@ -18,7 +18,8 @@ SipAccount::~SipAccount()
 
 bool SipAccount::configure(const QString& server,
                            const QString& username, const QString& password,
-                           const QString& transport)
+                           const QString& transport,
+                           const QString& displayName)
 {
     m_server = server;
     m_username = username;
@@ -45,7 +46,15 @@ bool SipAccount::configure(const QString& server,
 
         // 构建 SIP URI: sip:username@host:port（保留端口，便于日志/状态栏显示）
         m_sipUri = QString("sip:%1@%2:%3").arg(username, host).arg(port);
-        accConfig.idUri = m_sipUri.toStdString();
+        // 配置了显示名称时，账号标识为 "名称" <sip:...>（参考 Linphone），
+        // 对方来电显示/通话记录会展示该名称；为空时直接用裸 URI，兼容性最好
+        if (!displayName.trimmed().isEmpty()) {
+            accConfig.idUri = QString("\"%1\" <%2>")
+                                  .arg(displayName.trimmed(), m_sipUri)
+                                  .toStdString();
+        } else {
+            accConfig.idUri = m_sipUri.toStdString();
+        }
         emit sipUriChanged();
 
         // 构建注册服务器 URI，同时确定要绑定的传输层

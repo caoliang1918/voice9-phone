@@ -32,7 +32,12 @@ Rectangle {
 
             Label {
                 text: {
-                    if (app.sipRegistered) return "Registered"
+                    // 已注册时显示账号标识：显示名称优先，未填则回退用户名（参考 Linphone）
+                    if (app.sipRegistered) {
+                        if (appConfig && appConfig.sipDisplayName.trim() !== "")
+                            return appConfig.sipDisplayName
+                        return appConfig ? appConfig.sipUsername : "Registered"
+                    }
                     if (appConfig && appConfig.sipServer === "") return "Not configured"
                     return "Unregistered"
                 }

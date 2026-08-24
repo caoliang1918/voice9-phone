@@ -57,6 +57,15 @@ void AppConfig::setTransport(const QString& transport)
 
 // ─── 自动应答 ────────────────────────────────────────────────────────────────
 
+void AppConfig::setSipDisplayName(const QString& displayName)
+{
+    if (m_sipDisplayName != displayName) {
+        m_sipDisplayName = displayName;
+        emit sipDisplayNameChanged();
+        save();
+    }
+}
+
 void AppConfig::setAutoAnswerEnabled(bool enabled)
 {
     if (m_autoAnswerEnabled != enabled) {
@@ -133,6 +142,7 @@ void AppConfig::save()
     QJsonObject obj;
     obj["sipServer"]   = m_sipServer;
     obj["sipUsername"] = m_sipUsername;
+    obj["sipDisplayName"] = m_sipDisplayName;
     obj["sipPassword"] = m_sipPassword;
     obj["transport"]   = m_transport;
 
@@ -200,8 +210,9 @@ void AppConfig::load()
         }
     }
     m_sipUsername = obj["sipUsername"].toString();
+    m_sipDisplayName = obj["sipDisplayName"].toString();
     m_sipPassword = obj["sipPassword"].toString();
-    m_transport   = obj["transport"].toString("UDP");
+    m_transport   = obj["transport"].toString("TCP");
 
     m_autoAnswerEnabled = obj["autoAnswerEnabled"].toBool(false);
     m_autoAnswerDelay   = obj["autoAnswerDelay"].toInt(3);
@@ -218,6 +229,7 @@ void AppConfig::load()
     // 通知所有属性变更
     emit sipServerChanged();
     emit sipUsernameChanged();
+    emit sipDisplayNameChanged();
     emit sipPasswordChanged();
     emit transportChanged();
     emit autoAnswerEnabledChanged();
