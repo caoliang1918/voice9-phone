@@ -8,6 +8,13 @@
 #include <pjsua-lib/pjsua.h>
 
 #include <QByteArray>
+#include <QRandomGenerator>
+
+// 随机生成 1 开头的五位数本地 SIP 端口（10000-19999），避开 5060 等知名端口
+static int randomSipPort()
+{
+    return 10000 + static_cast<int>(QRandomGenerator::global()->bounded(10000));
+}
 
 // 自定义模块：拦截 PJSIP 内置 dialog usage 不处理的 NOTIFY 请求
 // （否则 pjsua 会自动回复 500 Unhandled by dialog usages）。
@@ -91,15 +98,32 @@ bool SipEndpoint::initialize()
         // 应用配置
         m_endpoint->libInit(epConfig);
 
-        // 启动传输层
-        pjsua2::TransportConfig tportCfg;
-        tportCfg.port = 5060;
-        tportCfg.portRange = 100;
-        m_udpTransportId = m_endpoint->transportCreate(PJSIP_TRANSPORT_UDP, tportCfg);
+        // 启动传输层：本地端口使用 1xxxx 随机端口（绑定失败时换新端口重试）
+        auto createTransport = [this](pjsip_transport_type_e type, const char* typeName,
+                                      pjsua2::TransportId& outId, int& outPort) -> bool {
+            for (int attempt = 0; attempt < 10; ++attempt) {
+                pjsua2::TransportConfig cfg;
+                cfg.port = static_cast<unsigned>(randomSipPort());
+                try {
+                    outId = m_endpoint->transportCreate(type, cfg);
+                    outPort = static_cast<int>(cfg.port);
+                    LOG_INFO(QString("%1 transport created on local port %2")
+                             .arg(typeName).arg(outPort));
+                    return true;
+                } catch (const pjsua2::Error& err) {
+                    LOG_WARNING(QString("Failed to bind %1 transport on port %2: %3, retrying")
+                                .arg(typeName).arg(cfg.port)
+                                .arg(QString::fromStdString(err.reason)));
+                }
+            }
+            return false;
+        };
 
-        // 也创建 TCP 传输
-        tportCfg.port = 5060;
-        m_tcpTransportId = m_endpoint->transportCreate(PJSIP_TRANSPORT_TCP, tportCfg);
+        if (!createTransport(PJSIP_TRANSPORT_UDP, "UDP", m_udpTransportId, m_udpPort) ||
+            !createTransport(PJSIP_TRANSPORT_TCP, "TCP", m_tcpTransportId, m_tcpPort)) {
+            LOG_ERROR("Failed to create SIP transport with random port");
+            return false;
+        }
 
         // 启动库
         m_endpoint->libStart();

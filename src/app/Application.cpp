@@ -1,10 +1,16 @@
 #include "Application.h"
+#include "net/ApiServer.h"
 #include "utils/Logger.h"
 #include "utils/StorageManager.h"
 #include "ui/models/CallHistoryModel.h"
 #include "ui/models/ContactsModel.h"
 
 #include <QQmlContext>
+
+namespace {
+// 本地 HTTP API 服务监听端口（注册/状态查询接口）
+constexpr quint16 kApiServerPort = 8080;
+}
 
 Application::Application(QObject* parent)
     : QObject(parent)
@@ -68,10 +74,17 @@ bool Application::initialize()
     // 8. 建立信号连接
     setupConnections();
 
+    // 9. 启动本地 HTTP API 服务（外部接口触发 SIP 注册/查询状态）
+    m_apiServer = std::make_unique<ApiServer>(this, this);
+    if (!m_apiServer->listen(kApiServerPort)) {
+        LOG_WARNING("API server not started, port " + QString::number(kApiServerPort) +
+                    " may be occupied");
+    }
+
     m_initialized = true;
     LOG_INFO("Application initialized successfully");
 
-    // 9. 如果配置了 SIP 账户信息，自动注册
+    // 10. 如果配置了 SIP 账户信息，自动注册
     if (!AppConfig::instance().sipServer().isEmpty() &&
         !AppConfig::instance().sipUsername().isEmpty()) {
         registerSipAccount();

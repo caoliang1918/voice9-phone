@@ -48,6 +48,12 @@ public:
     pjsua2::TransportId tcpTransportId() const { return m_tcpTransportId; }
 
     /**
+     * @brief 获取 UDP/TCP 实际绑定的本地端口（1xxxx 随机端口，未创建时为 0）
+     */
+    int udpPort() const { return m_udpPort; }
+    int tcpPort() const { return m_tcpPort; }
+
+    /**
      * @brief 配置编解码器优先级
      */
     void configureCodecs(bool enableG729, bool enableH264);
@@ -86,4 +92,6 @@ private:
     bool m_notifyModuleRegistered = false;
     pjsua2::TransportId m_udpTransportId = -1;
     pjsua2::TransportId m_tcpTransportId = -1;
+    int m_udpPort = 0;
+    int m_tcpPort = 0;
 };

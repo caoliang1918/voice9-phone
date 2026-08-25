@@ -12,6 +12,8 @@
 #include "media/MediaController.h"
 #include "config/AppConfig.h"
 
+class ApiServer;
+
 /**
  * @brief 应用主类
  *
@@ -68,5 +70,6 @@ private:
     void setupConnections();
 
     std::unique_ptr<SipAccount> m_account;
+    std::unique_ptr<ApiServer> m_apiServer;
     bool m_initialized = false;
 };

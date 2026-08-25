@@ -7,6 +7,8 @@
 ### 基础呼叫
 
 - SIP 注册/注销（支持 UDP / TCP 传输，账号绑定传输层，保证对话内请求与注册走同一条连接）
+- 本地 SIP 端口使用 1xxxx 五位数随机端口（10000~19999，避开 5060），
+  绑定失败自动换新端口重试，UDP/TCP 各自独立随机
 - 拨打/接听语音、视频通话
 - 来电振铃（本地铃声播放）与来电视窗
 - 向主叫回送 `180 Ringing`
@@ -33,6 +35,20 @@
   - 标识优先取 INVITE 携带的 `V9-CALL-ID` 头（Kamailio 透传），未携带时回退到毫秒时间戳
   - 来电：对方为主叫、本地账号为被叫；去电反之
 - 录音默认保留最近 30 天，过期自动清理
+
+### HTTP API（外部控制）
+
+- 内置轻量 HTTP 服务（端口 **8080**，监听所有网卡），供外部工具驱动注册与呼叫：
+
+| 接口 | 方法 | 说明 |
+|---|---|---|
+| `/api/register` | POST | 注册账号，body：`{"username", "display_name", "secret", "domian"}`（写入配置并走设置页同一注册链路） |
+| `/api/status` | GET | 查询注册状态、账号、服务器及本地 UDP/TCP 端口 |
+| `/api/invite` | POST | 发起外呼，body：`{"called": "号码"}`，未注册时返回 409 |
+| `/api/hangup` | POST | 挂断当前通话，无活动通话时返回 409 |
+
+- 基于 QTcpServer 手写 HTTP/1.1 解析（Content-Length 定长），不引入额外依赖；
+  统一返回 JSON（`success` + `message`）
 
 ### 通话统计
 
@@ -129,6 +145,7 @@ voice9-phone/
 │   │   ├── SipCall         # 单路呼叫：状态、计时、媒体、转接/忙转、音频统计
 │   │   └── CallManager     # 呼叫管理：呼入呼出、自动应答、历史记录
 │   ├── media/              # 音视频设备管理
+│   ├── net/                # 本地 HTTP API 服务（ApiServer，8080 端口）
 │   ├── ui/                 # QML 界面与数据模型
 │   ├── config/             # 配置管理（QSettings 持久化）
 │   └── utils/              # 工具类（日志、存储目录管理等）
@@ -150,3 +167,7 @@ voice9-phone/
   （`SipEndpoint::headerValueFromRxData`），用于录音文件命名
 - **存储管理**：`StorageManager` 统一管理日志/录音目录与按保留天数清理，
   日志 `~/Documents/voice9-phone/logs/`，录音 `~/Documents/voice9-phone/record/`
+- **随机本地端口**：SIP 传输层不使用固定 5060，每次启动在 10000~19999 随机选端口，
+  `transportCreate` 失败时换新端口重试，实际绑定端口可通过 `/api/status` 查询
+- **内置 HTTP API**：`ApiServer`（QTcpServer）提供 register/status/invite/hangup 四个 JSON 接口，
+  复用 `Application::registerSipAccount` / `CallManager::makeCall` 等既有链路，不另起线程

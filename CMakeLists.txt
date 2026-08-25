@@ -91,6 +91,7 @@ set(SOURCES
     src/media/VideoDeviceManager.cpp
     src/media/MediaController.cpp
     src/config/AppConfig.cpp
+    src/net/ApiServer.cpp
     src/utils/Logger.cpp
     src/utils/StorageManager.cpp
     src/ui/models/CallHistoryModel.cpp
@@ -107,6 +108,7 @@ set(HEADERS
     src/media/VideoDeviceManager.h
     src/media/MediaController.h
     src/config/AppConfig.h
+    src/net/ApiServer.h
     src/utils/Logger.h
     src/utils/StorageManager.h
     src/ui/models/CallHistoryModel.h
