@@ -7,6 +7,9 @@
 ### 基础呼叫
 
 - SIP 注册/注销（支持 UDP / TCP 传输，账号绑定传输层，保证对话内请求与注册走同一条连接）
+- NAT 处理交给服务端：Via/Contact 保持本地私网地址 + `;rport`，
+  不做客户端自穿透（不改写公网地址、不带 `;ob` / `;alias`），
+  由 Kamailio nathelper 通过 received/rport 检测处理，与硬件话机信令行为一致
 - 本地 SIP 端口使用 1xxxx 五位数随机端口（10000~19999，避开 5060），
   绑定失败自动换新端口重试，UDP/TCP 各自独立随机
 - 拨打/接听语音、视频通话
@@ -97,7 +100,7 @@
 
 ```bash
 # 1. 安装依赖
-brew install qt@6 ffmpeg bcg729
+brew install qt@6 ffmpeg bcg729 speex speexdsp
 
 # 2. 编译 PJSIP
 cd third_party/pjsip
@@ -163,6 +166,16 @@ voice9-phone/
 - **传输层绑定**：TCP 注册时通过 `AccountConfig.sipConfig.transportId`
   绑定 TCP 传输，确保 BYE 等对话内请求从原对话连接发出，
   兼容按 RFC 5626 outbound flow 校验的 SBC
+- **NAT 穿透策略（关闭客户端自穿透）**：PJSIP 默认会从注册响应学到公网映射后
+  自行把 Via/Contact 改写为公网地址，并附加 `;ob`（RFC 5626 outbound）与空值 `;alias`，
+  这会使服务端（Kamailio）的 NAT 检测全部失效、信令转发路径异常。
+  本项目显式关闭 `natConfig.contactRewriteUse` / `viaRewriteUse` / `sipOutboundUse`
+  及 `pjsip_cfg()->endpt.req_has_via_alias`，Via/Contact 保持私网地址，
+  NAT 处理统一交给服务端
+- **认证凭据预发**：重编 PJSIP 时启用 `PJSIP_AUTH_HEADER_CACHING` /
+  `PJSIP_AUTH_AUTO_SEND_NEXT`（应用侧 CMake 同步定义，避免条件编译导致的
+  结构体 ABI 不一致），同一认证会话内后续请求主动携带 Authorization，
+  减少通话中的多余 401 挑战交互
 - **自定义头解析**：来电时从 INVITE 原始消息提取 `V9-CALL-ID` 头
   （`SipEndpoint::headerValueFromRxData`），用于录音文件命名
 - **存储管理**：`StorageManager` 统一管理日志/录音目录与按保留天数清理，

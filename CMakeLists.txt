@@ -152,10 +152,13 @@ target_include_directories(Voice9Phone PRIVATE
     ${PJSIP_INCLUDE_DIR}
 )
 
-# PJSIP 端序配置
+# PJSIP 端序配置（认证预发开关需与 PJSIP 库编译时的 config_site.h 保持一致，
+# 避免 sip_auth.h 中条件编译导致的结构体 ABI 不一致）
 target_compile_definitions(Voice9Phone PRIVATE
     PJ_IS_LITTLE_ENDIAN=1
     PJ_IS_BIG_ENDIAN=0
+    PJSIP_AUTH_HEADER_CACHING=1
+    PJSIP_AUTH_AUTO_SEND_NEXT=1
 )
 
 # ─── 链接库 ────────────────────────────────────────────────────────────────────

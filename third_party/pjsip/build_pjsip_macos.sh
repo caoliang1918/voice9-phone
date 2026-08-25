@@ -61,6 +61,11 @@ cat > pjlib/include/pj/config_site.h << 'EOF'
 
 /* 日志级别 */
 #define PJ_LOG_MAX_LEVEL 5
+
+/* 认证主动预发：注册被挑战后，后续请求（如 INVITE）主动携带 Authorization，
+   避免首个 INVITE 被 401 挑战后再重发的多余交互（与硬件话机行为一致） */
+#define PJSIP_AUTH_HEADER_CACHING 1
+#define PJSIP_AUTH_AUTO_SEND_NEXT 1
 EOF
 
 # ─── 3. 安装依赖 ─────────────────────────────────────────────────────────────
@@ -85,6 +90,12 @@ if ! brew list bcg729 &> /dev/null; then
     brew install bcg729
 fi
 
+# 检查 speex（内置 speex 源码过旧，与 Homebrew 头文件冲突，必须用外部 speex）
+if ! brew list speex &> /dev/null; then
+    echo "正在安装 speex..."
+    brew install speex speexdsp
+fi
+
 # ─── 4. 配置 PJSIP ───────────────────────────────────────────────────────────
 echo ""
 echo "[4/6] 运行 configure..."
@@ -98,7 +109,9 @@ export CPPFLAGS="-I/usr/local/include -I/opt/homebrew/include"
     --with-ffmpeg \
     --with-bcg729 \
     --with-ssl \
-    --enable-shared
+    --with-external-speex \
+    --enable-shared \
+    PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig
 
 # ─── 5. 编译 ──────────────────────────────────────────────────────────────────
 echo ""

@@ -82,6 +82,15 @@ bool SipAccount::configure(const QString& server,
         pjsua2::AuthCredInfo cred("digest", "*", username.toStdString(), 0, password.toStdString());
         accConfig.sipConfig.authCreds.push_back(cred);
 
+        // NAT 穿透策略：关闭 PJSIP 客户端自做的 NAT 穿透，Via/Contact 保持本地私网地址，
+        // 由服务端（Kamailio nathelper）通过 received/rport 检测 NAT 并统一处理。
+        // 若不禁用，PJSIP 会从注册响应学到公网映射后自行把 Via/Contact 改写成公网地址，
+        // 导致服务端 NAT 检测（私网 Contact、Via!=源地址、Via端口!=源端口）全部失效，
+        // 客户端被当作非 NAT 终端，信令转发路径异常（sngrep 中出现大量多余转发列）
+        accConfig.natConfig.contactRewriteUse = PJ_FALSE;  // 不把 Contact 改写为学到的公网地址
+        accConfig.natConfig.viaRewriteUse = PJ_FALSE;      // 不把 Via 改写为学到的公网地址
+        accConfig.natConfig.sipOutboundUse = PJ_FALSE;     // 不加 RFC5626 outbound（;ob/reg-id）标记
+
         // 注册超时 (秒)
         accConfig.regConfig.timeoutSec = 300;
 

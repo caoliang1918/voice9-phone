@@ -1,6 +1,7 @@
 #include "SipEndpoint.h"
 #include "utils/Logger.h"
 
+#include <pjsip/sip_config.h>
 #include <pjsip/sip_endpoint.h>
 #include <pjsip/sip_msg.h>
 #include <pjsip/sip_transaction.h>
@@ -76,7 +77,8 @@ bool SipEndpoint::initialize()
         // 配置 Endpoint 参数（传输层在下方通过 transportCreate 单独创建）
         pjsua2::EpConfig epConfig;
 
-        // 日志配置 - 使用 PJSIP 内置日志（排查信令问题时可临时调到 5 输出完整报文）
+        // 日志配置 - 排查信令问题时可临时将 level 调到 5 并设置 filename 抓完整报文：
+        //   epConfig.logConfig.filename = (...logs/pjsip_trace.log).toStdString();
         epConfig.logConfig.level = 3;
         epConfig.logConfig.consoleLevel = 2;
 
@@ -97,6 +99,10 @@ bool SipEndpoint::initialize()
 
         // 应用配置
         m_endpoint->libInit(epConfig);
+
+        // 不在面向连接传输（TCP）的请求 Via 里附加空值 ;alias 参数（PJSIP 默认开启），
+        // Kamailio 不认客户端自带的 alias 参数，留着只会干扰服务端 NAT 处理
+        pjsip_cfg()->endpt.req_has_via_alias = PJ_FALSE;
 
         // 启动传输层：本地端口使用 1xxxx 随机端口（绑定失败时换新端口重试）
         auto createTransport = [this](pjsip_transport_type_e type, const char* typeName,
