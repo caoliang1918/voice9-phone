@@ -72,8 +72,20 @@
 - 通话记录（来电/去电/时长，持久化存储）
 - 联系人管理
 - SIP 账号、传输方式、编解码开关、音视频设备等设置持久化
-- 音频编解码：G.711（PCMA/PCMU）/ G.729（bcg729）
-- 视频编解码：H.264
+### 音频与视频通话
+
+- **音频通话**：默认模式，SDP 不包含视频编解码器（H.264/VP8），确保与纯音频终端兼容
+- **视频通话**：可选启用，SDP 包含 H.264 视频编解码器
+- **动态编解码器管理**：音频通话时临时禁用视频编解码器，通话发起后立即恢复原始优先级，不影响后续视频通话
+- **音频编解码器优先级**（从高到低）：
+  - Opus (48kHz, 自适应) — 最高音质，现代标准
+  - G.722 (16kHz 宽带) — 宽带音频
+  - G.729 (8kHz, 8kbps) — 低带宽场景
+  - PCMU/PCMA (G.711u/a) — 通用保底
+- **视频编解码器**：H.264（仅在视频通话时启用）
+- **编解码器运行时注册**：
+  - G.729 (bcg729)：需要运行时调用 `pjmedia_codec_bcg729_init()` 注册
+  - Opus：需要运行时调用 `pjmedia_codec_opus_init()` 注册
 
 ### 界面
 
@@ -94,9 +106,49 @@
 - FFmpeg 5.0+
 - macOS 12+ / Windows 10+
 
-## 编译步骤
+## 快速启动
+
+项目提供跨平台启动脚本，自动处理进程管理和构建流程。
 
 ### macOS
+
+```bash
+# 直接启动（停止旧实例并启动，不重新构建）
+./run.sh
+
+# 重新构建并启动
+./run.sh build
+
+# 重启应用（停止后重新启动）
+./run.sh restart
+
+# 清理构建目录
+./run.sh clean
+
+# 查看应用状态（显示 PID 和内存占用）
+./run.sh status
+```
+
+### Windows
+
+```bat
+REM 直接启动
+run.bat
+
+REM 重新构建并启动
+run.bat build
+
+REM 重启
+run.bat restart
+
+REM 清理
+run.bat clean
+
+REM 查看状态
+run.bat status
+```
+
+### 手动启动（macOS）
 
 ```bash
 # 1. 安装依赖
@@ -120,10 +172,10 @@ open Voice9Phone.app
 
 ```powershell
 # 1. 安装依赖 (使用 vcpkg)
-vcpkg install qt6-base qt6-declarative qt6-multimedia ffmpeg
+vcpkg install qt6-base qt6-declarative qt6-multimedia ffmpeg bcg729 speex speexdsp
 
 # 2. 编译 PJSIP (使用 MSVC)
-# 参考 PJSIP 官方文档
+# 参考 PJSIP 官方文档，确保启用 bcg729 和 Opus 支持
 
 # 3. 编译项目
 mkdir build && cd build
@@ -184,3 +236,8 @@ voice9-phone/
   `transportCreate` 失败时换新端口重试，实际绑定端口可通过 `/api/status` 查询
 - **内置 HTTP API**：`ApiServer`（QTcpServer）提供 register/status/invite/hangup 四个 JSON 接口，
   复用 `Application::registerSipAccount` / `CallManager::makeCall` 等既有链路，不另起线程
+- **动态编解码器管理**：`SipCall` 类提供 `saveVideoCodecPriorities()` / `disableVideoCodecs()` /
+  `restoreVideoCodecPriorities()` 三个方法，音频通话时临时禁用视频编解码器（H.264/VP8/VP9），
+  确保 SDP 不包含视频 codec，与纯音频终端兼容；通话发起后立即恢复原始优先级，不影响后续视频通话
+- **跨平台启动脚本**：`run.sh`（macOS/Linux）和 `run.bat`（Windows）提供统一的启动、构建、重启、清理、状态查询功能，
+  自动处理进程管理和增量构建，避免手动操作 CMake

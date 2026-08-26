@@ -43,8 +43,9 @@ public:
     /**
      * @brief 发起外呼
      * @param destination 目标号码或 SIP URI
+     * @param videoEnabled 是否启用视频（true=视频通话带H264，false=纯音频不带H264）
      */
-    bool makeCall(const QString& destination);
+    bool makeCall(const QString& destination, bool videoEnabled = false);
 
     /**
      * @brief 接听来电
@@ -165,6 +166,11 @@ private:
     void handleAutoAnswer();
     void cancelAutoAnswer();
 
+    // 动态编解码器管理：音频通话时临时禁用视频 codec，避免 SDP 携带 H264
+    void saveVideoCodecPriorities();
+    void restoreVideoCodecPriorities();
+    void disableVideoCodecs();
+
     // 通话录音
     void startRecording(pjsua2::AudioMedia& callAudio);
     void stopRecording();
@@ -198,4 +204,11 @@ private:
     quint64 m_lastTxBytes = 0;
     quint64 m_lastRxBytes = 0;
     qint64  m_lastStatMs = 0;
+
+    // 视频编解码器原始优先级（音频通话时临时禁用，通话后恢复）
+    struct CodecPriority {
+        std::string codecId;
+        unsigned priority;
+    };
+    std::vector<CodecPriority> m_savedVideoCodecPriorities;
 };

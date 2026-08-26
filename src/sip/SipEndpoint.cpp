@@ -7,6 +7,8 @@
 #include <pjsip/sip_transaction.h>
 #include <pjsip/sip_util.h>
 #include <pjsua-lib/pjsua.h>
+#include <pjmedia-codec/bcg729.h>
+#include <pjmedia-codec/opus.h>
 
 #include <QByteArray>
 #include <QRandomGenerator>
@@ -134,6 +136,22 @@ bool SipEndpoint::initialize()
         // 启动库
         m_endpoint->libStart();
 
+        // 注册 G.729 编解码器（bcg729 需要运行时手动初始化）
+        pj_status_t g729Status = pjmedia_codec_bcg729_init(pjsua_get_pjmedia_endpt());
+        if (g729Status == PJ_SUCCESS) {
+            LOG_INFO("G.729 codec (bcg729) registered successfully");
+        } else {
+            LOG_WARNING("Failed to register G.729 codec, status: " + QString::number(g729Status));
+        }
+
+        // 注册 Opus 编解码器（PJSIP 内置但需要运行时手动初始化）
+        pj_status_t opusStatus = pjmedia_codec_opus_init(pjsua_get_pjmedia_endpt());
+        if (opusStatus == PJ_SUCCESS) {
+            LOG_INFO("Opus codec registered successfully");
+        } else {
+            LOG_WARNING("Failed to register Opus codec, status: " + QString::number(opusStatus));
+        }
+
         // 预热音频设备，避免来电应答时首次打开 CoreAudio 导致 1-2 秒延迟
         try {
             pjsua2::AudDevManager& adm = m_endpoint->audDevManager();
@@ -205,6 +223,8 @@ void SipEndpoint::shutdown()
                                               &s_notifyModule);
                 m_notifyModuleRegistered = false;
             }
+            // 反注册 G.729 编解码器
+            pjmedia_codec_bcg729_deinit();
             m_endpoint->libDestroy();
             m_endpoint.reset();
         }
@@ -226,27 +246,45 @@ void SipEndpoint::configureCodecs(bool enableG729, bool enableH264)
         // 获取所有编解码器
         pjsua2::CodecInfoVector2 codecs = m_endpoint->codecEnum2();
 
+        // 策略：先全部禁用，再只启用我们需要的编解码器
+        // 目标 SDP 与标准 IP 电话机一致：G722, PCMU, PCMA, G729, telephone-event
+        // 视频通话时额外启用 H264
+
+        // 第一步：禁用所有编解码器
         for (const auto& codec : codecs) {
-            std::string codecId = codec.codecId;
-            int priority = 0; // 默认禁用
-
-            // 音频编解码器
-            if (codecId.find("G729") != std::string::npos) {
-                priority = enableG729 ? 255 : 0;
-            } else if (codecId.find("PCMU") != std::string::npos) {
-                priority = 200; // G.711u 始终启用作为备选
-            } else if (codecId.find("PCMA") != std::string::npos) {
-                priority = 190; // G.711a 始终启用作为备选
-            }
-            // 视频编解码器
-            else if (codecId.find("H264") != std::string::npos) {
-                priority = enableH264 ? 255 : 0;
-            }
-
-            m_endpoint->codecSetPriority(codecId, priority);
+            m_endpoint->codecSetPriority(codec.codecId, 0);
         }
 
-        LOG_INFO(QString("Codecs configured - G.729: %1, H.264: %2")
+        // 第二步：只启用需要的音频编解码器（按优先级从高到低）
+        // 排序策略：音质优先，逐级降级兼容
+        //   Opus (48kHz, 自适应) > G.722 (16kHz 宽带) > G.729 (8kHz, 8kbps)
+        //   > PCMU (8kHz G.711u) > PCMA (8kHz G.711a)
+        for (const auto& codec : codecs) {
+            std::string id = codec.codecId;
+            int priority = 0;
+
+            if (id.find("opus") != std::string::npos ||
+               id.find("OPUS") != std::string::npos) {
+                priority = 240;                      // 最高音质，现代标准
+            } else if (id.find("G722") != std::string::npos) {
+                priority = 220;                      // 宽带音频 16kHz
+            } else if (id.find("G729") != std::string::npos) {
+                priority = enableG729 ? 200 : 0;     // 低带宽 8kbps
+            } else if (id.find("PCMU") != std::string::npos) {
+                priority = 180;                      // G.711u 通用保底
+            } else if (id.find("PCMA") != std::string::npos) {
+                priority = 170;                      // G.711a 通用保底
+            } else if (id.find("H264") != std::string::npos) {
+                priority = enableH264 ? 255 : 0;     // 视频编解码器
+            }
+            // Speex、iLBC、GSM 等保持 0（禁用）
+
+            if (priority > 0) {
+                m_endpoint->codecSetPriority(id, priority);
+            }
+        }
+
+        LOG_INFO(QString("Codecs configured - Opus: enabled, G.722: enabled, G.729: %1, PCMU/PCMA: enabled, H.264: %2")
                      .arg(enableG729 ? "enabled" : "disabled")
                      .arg(enableH264 ? "enabled" : "disabled"));
 

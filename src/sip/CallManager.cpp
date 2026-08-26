@@ -59,7 +59,7 @@ void CallManager::setAccount(SipAccount* account)
 
 // ─── 通话操作 ────────────────────────────────────────────────────────────────
 
-void CallManager::makeCall(const QString& number)
+void CallManager::makeCall(const QString& number, bool videoEnabled)
 {
     if (!m_account) {
         LOG_ERROR("No SIP account configured");
@@ -88,7 +88,7 @@ void CallManager::makeCall(const QString& number)
 
     setActiveCall(call);
 
-    if (!call->makeCall(number)) {
+    if (!call->makeCall(number, videoEnabled)) {
         // 呼叫发起失败，清理未建立的通话对象，避免 UI 停留在通话界面
         setActiveCall(nullptr);
         m_callPool.removeOne(call);

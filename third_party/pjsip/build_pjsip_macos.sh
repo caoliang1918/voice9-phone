@@ -84,10 +84,10 @@ if ! command -v openssl &> /dev/null; then
     brew install openssl
 fi
 
-# 检查 bcg729 (G.729 开源实现)
-if ! brew list bcg729 &> /dev/null; then
-    echo "正在安装 bcg729..."
-    brew install bcg729
+# 检查 libbcg729 (G.729 开源实现，Homebrew 包名为 libbcg729)
+if ! brew list libbcg729 &> /dev/null; then
+    echo "正在安装 libbcg729..."
+    brew install libbcg729
 fi
 
 # 检查 speex（内置 speex 源码过旧，与 Homebrew 头文件冲突，必须用外部 speex）

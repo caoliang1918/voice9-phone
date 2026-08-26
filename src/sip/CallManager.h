@@ -61,7 +61,7 @@ public:
 
     // ─── 通话操作（供 QML 调用）────────────────────────────────────────────
 
-    Q_INVOKABLE void makeCall(const QString& number);
+    Q_INVOKABLE void makeCall(const QString& number, bool videoEnabled = false);
     Q_INVOKABLE void answerCall();
     Q_INVOKABLE void hangupCall();
     Q_INVOKABLE void transferCall(const QString& target);

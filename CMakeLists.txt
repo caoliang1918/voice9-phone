@@ -175,6 +175,8 @@ target_link_libraries(Voice9Phone PRIVATE
 # 优先使用 pkg-config 提供的完整链接参数（含第三方编解码库），否则回退到逐个链接核心库
 if(PJPROJECT_FOUND)
     target_link_libraries(Voice9Phone PRIVATE PkgConfig::PJPROJECT)
+    # bcg729 在 pkg-config 的 Libs.private 中，需要显式链接
+    target_link_libraries(Voice9Phone PRIVATE bcg729)
 else()
     target_link_libraries(Voice9Phone PRIVATE
         ${PJSUA2_LIB}

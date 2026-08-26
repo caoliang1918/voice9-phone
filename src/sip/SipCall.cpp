@@ -45,7 +45,7 @@ SipCall::~SipCall()
 
 // ─── 通话操作 ────────────────────────────────────────────────────────────────
 
-bool SipCall::makeCall(const QString& destination)
+bool SipCall::makeCall(const QString& destination, bool videoEnabled)
 {
     try {
         m_direction = CallDirection::Outgoing;
@@ -53,18 +53,42 @@ bool SipCall::makeCall(const QString& destination)
 
         pjsua2::CallOpParam prm(true);
 
+        // 设置媒体流数量：音频通话不带视频 codec，避免 SDP 携带 H264
+        pjsua2::CallSetting callSetting;
+        callSetting.audioCount = 1;
+        callSetting.videoCount = videoEnabled ? 1 : 0;
+        prm.opt = callSetting;
+
+        // 音频通话时临时禁用视频编解码器，确保 SDP 不包含 H264
+        if (!videoEnabled) {
+            saveVideoCodecPriorities();
+            disableVideoCodecs();
+        }
+
         // 构建目标 SIP URI
         QString targetUri = buildSipUri(destination);
 
         pjsua2::Call::makeCall(targetUri.toStdString(), prm);
         setCallState(CallState::Calling);
 
-        LOG_INFO("Making call to: " + targetUri);
+        LOG_INFO(QString("Making %1 call to: %2")
+                 .arg(videoEnabled ? "video" : "audio-only")
+                 .arg(targetUri));
+
+        // 恢复视频编解码器优先级（不影响已发出的 INVITE）
+        if (!videoEnabled) {
+            restoreVideoCodecPriorities();
+        }
+
         return true;
 
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to make call: " + QString::fromStdString(err.reason));
         setCallState(CallState::Disconnected);
+        // 异常时也尝试恢复
+        if (!videoEnabled) {
+            restoreVideoCodecPriorities();
+        }
         return false;
     }
 }
@@ -574,4 +598,66 @@ void SipCall::stopRecording()
 
     // 录音结束后清理超过保留期（30 天）的历史目录
     StorageManager::cleanupRecordings(30);
+}
+
+// ─── 动态编解码器管理 ───────────────────────────────────────────────────────
+// 音频通话时临时禁用视频编解码器，确保 SDP 不包含 H264/VP8 等视频 codec。
+// 通话发起后立即恢复原始优先级，不影响后续视频通话。
+
+void SipCall::saveVideoCodecPriorities()
+{
+    m_savedVideoCodecPriorities.clear();
+    try {
+        pjsua2::Endpoint& ep = pjsua2::Endpoint::instance();
+        pjsua2::CodecInfoVector2 codecs = ep.codecEnum2();
+        for (const auto& codec : codecs) {
+            std::string id = codec.codecId;
+            // 识别视频编解码器：H264, VP8, VP9, H263 等
+            if (id.find("H264") != std::string::npos ||
+                id.find("H263") != std::string::npos ||
+                id.find("VP8")  != std::string::npos ||
+                id.find("VP9")  != std::string::npos) {
+                if (codec.priority > 0) {
+                    CodecPriority cp;
+                    cp.codecId = id;
+                    cp.priority = codec.priority;
+                    m_savedVideoCodecPriorities.push_back(cp);
+                }
+            }
+        }
+        if (!m_savedVideoCodecPriorities.empty()) {
+            LOG_INFO(QString("Saved %1 video codec priorities for audio-only call")
+                     .arg(m_savedVideoCodecPriorities.size()));
+        }
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to save video codec priorities: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::disableVideoCodecs()
+{
+    try {
+        pjsua2::Endpoint& ep = pjsua2::Endpoint::instance();
+        for (const auto& cp : m_savedVideoCodecPriorities) {
+            ep.codecSetPriority(cp.codecId, 0);
+            LOG_INFO("Disabled video codec: " + QString::fromStdString(cp.codecId));
+        }
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to disable video codecs: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::restoreVideoCodecPriorities()
+{
+    try {
+        pjsua2::Endpoint& ep = pjsua2::Endpoint::instance();
+        for (const auto& cp : m_savedVideoCodecPriorities) {
+            ep.codecSetPriority(cp.codecId, cp.priority);
+            LOG_INFO("Restored video codec " + QString::fromStdString(cp.codecId) +
+                     " priority=" + QString::number(cp.priority));
+        }
+        m_savedVideoCodecPriorities.clear();
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to restore video codec priorities: " + QString::fromStdString(err.reason));
+    }
 }
