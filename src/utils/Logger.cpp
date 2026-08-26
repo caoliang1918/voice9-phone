@@ -25,10 +25,10 @@ Logger& Logger::instance()
 
 void Logger::init(const QString& logFilePath)
 {
-    // 未指定路径时使用默认位置：~/Downloads/voice9-phone/logs/voice9phone_YYYY-MM-DD.log
+    // 未指定路径时使用默认位置：~/Documents/voice9-phone/logs/voice9-phone.log（固定名）
     QString path = logFilePath;
     if (path.isEmpty()) {
-        path = StorageManager::dailyLogFilePath();
+        path = StorageManager::logFilePath();
     }
     m_dailyRollEnabled = logFilePath.isEmpty();
 
@@ -38,6 +38,18 @@ void Logger::init(const QString& logFilePath)
     if (!dir.exists()) {
         dir.mkpath(".");
     }
+
+    // 固定名日志：若已有的 voice9-phone.log 最后修改时间不是今天，
+    // 说明上次运行跨了天，先归档压缩为 voice9-phone.yyyy-MM-dd.gz 再重新开始写
+    if (m_dailyRollEnabled && fi.exists()) {
+        const QDate fileDate = fi.lastModified().date();
+        const QDate today = QDate::currentDate();
+        if (fileDate.isValid() && fileDate < today) {
+            StorageManager::compressToGzip(path, StorageManager::compressedLogFilePath(fileDate));
+            QFile::remove(path);
+        }
+    }
+    m_logDate = QDate::currentDate();
 
     m_logFile.setFileName(path);
     m_fileOutput = m_logFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
@@ -63,8 +75,8 @@ void Logger::rollLogFileIfNeeded()
         return;
     }
 
-    QString todayPath = StorageManager::dailyLogFilePath();
-    if (m_logFile.fileName() == todayPath && m_logFile.isOpen()) {
+    const QDate today = QDate::currentDate();
+    if (m_logDate == today && m_logFile.isOpen()) {
         return;
     }
 
@@ -72,17 +84,27 @@ void Logger::rollLogFileIfNeeded()
         m_logFile.close();
     }
 
-    QFileInfo fi(todayPath);
-    QDir dir = fi.absoluteDir();
-    if (!dir.exists()) {
-        dir.mkpath(".");
+    // 跨天归档：voice9-phone.log → voice9-phone.yyyy-MM-dd.gz
+    // 归档日期用 m_logDate（文件内容对应的日期，而非新的一天）
+    const QString currentPath = StorageManager::logFilePath();
+    if (QFile::exists(currentPath)) {
+        const QDate archiveDate = m_logDate.isValid() ? m_logDate : today;
+        const QString dstPath = StorageManager::compressedLogFilePath(archiveDate);
+        // 同名归档已存在（如多次重启）则覆盖
+        QFile::remove(dstPath);
+        if (StorageManager::compressToGzip(currentPath, dstPath)) {
+            QFile::remove(currentPath);
+        } else {
+            // 压缩失败：保留原文件继续追加，避免丢失日志
+            warning("Failed to archive log file: " + currentPath, "Logger::rollLogFileIfNeeded");
+        }
     }
 
-    m_logFile.setFileName(todayPath);
+    m_logDate = today;
     m_fileOutput = m_logFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
     cleanupOldLogs();
 
-    info("Log rolled to: " + todayPath, "Logger::rollLogFileIfNeeded");
+    info("Log rolled to new day", "Logger::rollLogFileIfNeeded");
 }
 
 void Logger::cleanupOldLogs()

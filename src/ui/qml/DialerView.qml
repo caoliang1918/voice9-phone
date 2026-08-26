@@ -67,7 +67,7 @@ Item {
         NumberPad {
             id: numberPad
             Layout.alignment: Qt.AlignHCenter
-            onDigitPressed: {
+            onDigitPressed: function(digit) {
                 numberField.text += digit
             }
         }

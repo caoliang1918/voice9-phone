@@ -1,12 +1,14 @@
 #pragma once
 
+#include <QDate>
 #include <QString>
 
 /**
  * @brief 存储目录管理
  *
  * 统一管理日志与录音文件的存储位置：
- * - 日志:    ~/Documents/voice9-phone/logs/20260818.log（每天一个文件）
+ * - 日志:    ~/Documents/voice9-phone/logs/voice9-phone.log（当前活动日志，固定名）
+ *            ~/Documents/voice9-phone/logs/voice9-phone.yyyy-MM-dd.gz（跨天后归档的压缩历史）
  * - 录音:    ~/Documents/voice9-phone/record/YYYYMMDD/主叫_被叫_毫秒时间戳.wav（按天分目录）
  * 并提供按保留天数清理过期文件的工具方法。
  */
@@ -29,9 +31,19 @@ public:
     static QString recordRootDir();
 
     /**
-     * @brief 当天日志文件路径
+     * @brief 当前活动日志文件路径（固定名 voice9-phone.log）
      */
-    static QString dailyLogFilePath();
+    static QString logFilePath();
+
+    /**
+     * @brief 归档日志路径（voice9-phone.yyyy-MM-dd.gz）
+     */
+    static QString compressedLogFilePath(const QDate& date);
+
+    /**
+     * @brief 将源文件 gzip 压缩为目标文件（失败返回 false）
+     */
+    static bool compressToGzip(const QString& srcPath, const QString& dstPath);
 
     /**
      * @brief 当天录音目录（不存在则创建）
@@ -44,7 +56,7 @@ public:
     static QString sanitizeFileName(const QString& name);
 
     /**
-     * @brief 清理日志目录中超过 keepDays 天的文件
+     * @brief 清理日志目录中超过 keepDays 天的归档文件（voice9-phone.*.gz）
      */
     static void cleanupLogs(int keepDays = 5);
 

@@ -19,25 +19,44 @@ Rectangle {
     // 内联 DTMF 键盘是否展开（点击左上角九宫格按钮切换）
     property bool showKeypad: false
 
+    // 通话中按键输入的 DTMF 内容（在拨号盘内显示）
+    property string dtmfInput: ""
+
     // DTMF 按键音：每键一个 SoundEffect 预载，按键即播（参考 Linphone）
     Repeater {
         id: dtmfTones
         model: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
                 "A", "B", "C", "D", "*", "#"]
 
-        SoundEffect {
+        // Qt 6 的 Repeater 代理必须是 Item 类型，SoundEffect 不是 Item，
+        // 需用 Item 包裹，否则代理创建失败、count=0 导致按键时异常
+        Item {
             property string key: modelData
-            source: "qrc:/sounds/dtmf/dtmf_" + (modelData === "*" ? "star"
-                                           : (modelData === "#" ? "hash" : modelData)) + ".wav"
-            volume: 0.6
+
+            function play() {
+                effect.play()
+            }
+
+            SoundEffect {
+                id: effect
+                volume: 0.6
+            }
+
+            // source 不能在绑定中直接拼 key：绑定求值时 key 可能尚未初始化
+            // （会解析成 dtmf_undefined.wav），在完成构造后命令式设置更可靠
+            Component.onCompleted: {
+                var k = key
+                effect.source = "qrc:/sounds/dtmf/dtmf_" + (k === "*" ? "star"
+                                                 : (k === "#" ? "hash" : k)) + ".wav"
+            }
         }
     }
 
     function playDtmfTone(key) {
         for (var i = 0; i < dtmfTones.count; i++) {
-            var fx = dtmfTones.itemAt(i)
-            if (fx.key === key) {
-                fx.play()
+            var item = dtmfTones.itemAt(i)
+            if (item.key === key) {
+                item.play()
                 break
             }
         }
@@ -654,7 +673,7 @@ Rectangle {
     Connections {
         target: callManager
         function onActiveCallChanged() {
-            dtmfDisplay.text = ""
+            callView.dtmfInput = ""
             callView.showKeypad = false
             callView.showStats = false
         }
@@ -665,7 +684,8 @@ Rectangle {
         id: keypadPanel
         anchors.left: parent.left
         anchors.top: parent.top
-        anchors.leftMargin: 24
+        // 贴近窗口左侧边框
+        anchors.leftMargin: 8
         // 面板顶部对齐顶部栏底部（红线位置 y≈79）
         anchors.topMargin: 76
         width: 316
@@ -685,39 +705,18 @@ Rectangle {
             anchors.margins: 14
             spacing: 10
 
-            // 已输入数字显示 + 退格
-            Row {
-                spacing: 8
+            // 已输入数字显示（居中）
+            Label {
+                id: dtmfDisplay
                 width: parent.width
-
-                Label {
-                    id: dtmfDisplay
-                    width: parent.width - 36
-                    height: 24
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideLeft
-                    font.pixelSize: 16
-                    font.family: "Menlo"
-                    color: "#FFFFFF"
-                }
-
-                Item {
-                    width: 28
-                    height: 24
-
-                    Label {
-                        anchors.centerIn: parent
-                        text: "\u232B"
-                        font.pixelSize: 16
-                        color: dtmfDisplay.text.length > 0 ? "#FFFFFF" : "#55FFFFFF"
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: dtmfDisplay.text = dtmfDisplay.text.slice(0, -1)
-                    }
-                }
+                height: 24
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideLeft
+                font.pixelSize: 16
+                font.family: "Menlo"
+                color: "#FFFFFF"
+                text: callView.dtmfInput
             }
 
             // 数字键盘：1-9 * 0 # + A-D（4×4，RFC 2833 支持 A-D）
@@ -750,9 +749,9 @@ Rectangle {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
+                                callView.dtmfInput += modelData
                                 callManager.sendDtmf(modelData)
                                 callView.playDtmfTone(modelData)
-                                dtmfDisplay.text += modelData
                             }
                         }
                     }

@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QTextStream>
 #include <QDateTime>
+#include <QDate>
 #include <QMutex>
 #include <QDebug>
 #include <QTimer>
@@ -48,7 +49,8 @@ private:
     void writeLog(LogLevel level, const QString& msg, const QString& context);
     QString levelToString(LogLevel level) const;
 
-    // 当天切换日志文件并清理过期日志（日志默认保留最近 5 天）
+    // 跨天时把 voice9-phone.log 归档压缩为 voice9-phone.yyyy-MM-dd.gz
+    // 并清理过期归档（日志默认保留最近 5 天）
     void rollLogFileIfNeeded();
     void cleanupOldLogs();
 
@@ -56,6 +58,7 @@ private:
     QFile m_logFile;
     bool m_fileOutput = false;
     bool m_dailyRollEnabled = false;
+    QDate m_logDate; // 当前日志文件对应的日期，用于跨天判断
     QMutex m_mutex;
     QTimer* m_rollTimer = nullptr;
 };
