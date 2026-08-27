@@ -5,10 +5,15 @@ import QtQuick.Layouts
 import QtMultimedia
 import Voice9Phone
 
-// 通话界面覆盖层
+// 通话界面覆盖层（关闭时释放，通话相关的全局状态由 callManager 维护）
 // 参考 Linphone 深色通话界面风格：顶部计时、中间头像/联系人、底部圆钮操作区
 Rectangle {
     id: callView
+
+    // 通话界面存在期间持续采集麦克风/扬声器电平，驱动音量柱实时波动；
+    // 设置页也会启停同一监测（单例共享定时器，互不影响）
+    Component.onCompleted: audioDeviceManager.startLevelMonitor()
+    Component.onDestruction: audioDeviceManager.stopLevelMonitor()
 
     property bool isIncoming: callManager.isIncoming
     property string remoteNumber: callManager.remoteNumber
@@ -422,8 +427,17 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 34
 
-                    // 麦克风
-                    Column {
+                    // 麦克风组：电平柱紧贴按钮（组内间距远小于组间距）
+                    Row {
+                        spacing: 10
+
+                        // 麦克风采集电平柱（实时波动，参考 Linphone）
+                        AudioLevelBar {
+                            level: audioDeviceManager.captureLevel
+                        }
+
+                        // 麦克风
+                        Column {
                         spacing: 8
                         Item {
                             width: 56
@@ -477,9 +491,19 @@ Rectangle {
                             color: mediaController.audioMuted ? "#E74C3C" : "#A8B1BA"
                         }
                     }
+                    } // 麦克风组结束
 
-                    // 扬声器
-                    Column {
+                    // 扬声器组：电平柱紧贴按钮
+                    Row {
+                        spacing: 10
+
+                        // 扬声器播放电平柱（实时波动，参考 Linphone）
+                        AudioLevelBar {
+                            level: audioDeviceManager.playbackLevel
+                        }
+
+                        // 扬声器
+                        Column {
                         spacing: 8
                         Item {
                             width: 56
@@ -531,6 +555,7 @@ Rectangle {
                             color: "#A8B1BA"
                         }
                     }
+                    } // 扬声器组结束
 
                     // 视频
                     Column {

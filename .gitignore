@@ -8,8 +8,9 @@ CMakeLists.txt.user
 CMakeLists.txt.user.*
 
 # PJSIP 编译产物（保留构建脚本，忽略安装目录）
-third_party/pjsip/install/
-third_party/pjsip/install-arm64/
+# 不带末尾斜杠：同时匹配目录与指向它的符号链接（如 install-arm64 -> install）
+third_party/pjsip/install
+third_party/pjsip/install-arm64
 third_party/pjsip/src-arm64/
 third_party/pjsip/pjproject/
 third_party/pjsip/*.tar.gz

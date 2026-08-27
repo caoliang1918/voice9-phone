@@ -153,45 +153,64 @@ void AudioDeviceManager::startLevelMonitor()
     if (!m_levelTimer) {
         m_levelTimer = new QTimer(this);
         m_levelTimer->setInterval(100); // 100ms 更新一次
-        connect(m_levelTimer, &QTimer::timeout, this, &AudioDeviceManager::updateCaptureLevel);
+        connect(m_levelTimer, &QTimer::timeout, this, &AudioDeviceManager::updateLevels);
     }
     m_levelTimer->start();
-    LOG_INFO("Capture level monitor started");
+    LOG_INFO("Audio level monitor started");
 }
 
 void AudioDeviceManager::stopLevelMonitor()
 {
     if (m_levelTimer) {
         m_levelTimer->stop();
-        LOG_INFO("Capture level monitor stopped");
+        LOG_INFO("Audio level monitor stopped");
     }
 }
 
-void AudioDeviceManager::updateCaptureLevel()
+void AudioDeviceManager::updateLevels()
 {
+    int captureLevel = 0;
+    int playbackLevel = 0;
+
     try {
         pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
-        pjsua2::AudioMedia& capture = adm.getCaptureDevMedia();
 
-        // 获取采集端口的信号电平
-        // PJSIP 的 AudioMedia 没有直接提供电平查询接口，
-        // 这里通过 adjustTxLevel 的副作用来间接判断
-        // 实际项目中可以使用 pjsua_conf_get_signal_level
+        // 注意：getCaptureDev()/getPlaybackDev() 返回的是声音设备索引（默认设备为 -1/-2），
+        // 不是会议桥端口；会议桥端口要从 XxxDevMedia().getPortId() 拿。
+        // pjsua_conf_get_signal_level 对无效端口是 PJ_ASSERT 断言（直接 abort，
+        // C 函数无法被 C++ 捕获），必须先校验端口号在有效范围内再调用；
+        // 声卡未激活时 getCaptureDevMedia() 会抛异常，由下方 catch 兑底归零。
+        // 另：mainThreadOnly 模式下 PJSIP 调用只能在主线程（本定时器即主线程），安全。
+        unsigned maxPorts = pjsua_conf_get_max_ports();
+        if (pjsua_get_state() >= PJSUA_STATE_RUNNING && pjsua_snd_is_active()) {
+            // 会议桥信号电平（0-255）。方向定义（pjmedia 文档）：
+            //   tx_level = bridge → port：送到端口的声音（声卡端口即送往扬声器的混音）
+            //   rx_level = port → bridge：端口送入桥的声音（声卡端口即麦克风输入）
+            pj_uint32_t capTx = 0, capRx = 0;
+            int capSlot = adm.getCaptureDevMedia().getPortId();
+            if (capSlot >= 0 && (unsigned)capSlot < maxPorts) {
+                pjsua_conf_get_signal_level(capSlot, &capTx, &capRx);
+                captureLevel = qBound(0, int(capRx * 100 / 255), 100);
+            }
 
-        // 简化实现：返回一个模拟值用于测试 UI
-        // 真实实现需要接入 PJSIP 的 conf port 信号电平
-        int level = 0;
-        if (!m_microphoneMuted) {
-            // 这里应该从 PJSIP 获取真实的电平值
-            // 暂时返回 0，后续完善
+            pj_uint32_t pbTx = 0, pbRx = 0;
+            int pbSlot = adm.getPlaybackDevMedia().getPortId();
+            if (pbSlot >= 0 && (unsigned)pbSlot < maxPorts) {
+                pjsua_conf_get_signal_level(pbSlot, &pbTx, &pbRx);
+                playbackLevel = qBound(0, int(pbTx * 100 / 255), 100);
+            }
         }
 
-        if (m_captureLevel != level) {
-            m_captureLevel = level;
-            emit captureLevelChanged();
-        }
+    } catch (...) {
+        // 静默归零，避免日志刷屏（如端点未初始化、声卡未激活时抛异常）
+    }
 
-    } catch (const pjsua2::Error& err) {
-        // 静默处理，避免日志刷屏
+    if (m_captureLevel != captureLevel) {
+        m_captureLevel = captureLevel;
+        emit captureLevelChanged();
+    }
+    if (m_playbackLevel != playbackLevel) {
+        m_playbackLevel = playbackLevel;
+        emit playbackLevelChanged();
     }
 }

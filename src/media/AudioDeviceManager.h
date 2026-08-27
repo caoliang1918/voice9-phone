@@ -21,6 +21,7 @@ class AudioDeviceManager : public QObject
     Q_PROPERTY(int currentCaptureDevice    READ currentCaptureDevice    NOTIFY currentDeviceChanged)
     Q_PROPERTY(int currentPlaybackDevice   READ currentPlaybackDevice   NOTIFY currentDeviceChanged)
     Q_PROPERTY(int captureLevel            READ captureLevel            NOTIFY captureLevelChanged)
+    Q_PROPERTY(int playbackLevel           READ playbackLevel           NOTIFY playbackLevelChanged)
     Q_PROPERTY(bool echoCancellation       READ echoCancellation WRITE setEchoCancellation NOTIFY echoCancellationChanged)
 
 public:
@@ -51,7 +52,9 @@ public:
 
     int currentCaptureDevice() const { return m_currentCaptureDevice; }
     int currentPlaybackDevice() const { return m_currentPlaybackDevice; }
+    // 麦克风采集/扬声器播放实时电平（0-100，供 UI 音量柱展示）
     int captureLevel() const { return m_captureLevel; }
+    int playbackLevel() const { return m_playbackLevel; }
 
     bool echoCancellation() const { return m_echoCancellation; }
     void setEchoCancellation(bool enabled);
@@ -77,7 +80,7 @@ public:
     Q_INVOKABLE void setMicrophoneMute(bool mute);
 
     /**
-     * @brief 启动/停止麦克风电平监测
+     * @brief 启动/停止音频电平监测（麦克风采集 + 扬声器播放）
      */
     Q_INVOKABLE void startLevelMonitor();
     Q_INVOKABLE void stopLevelMonitor();
@@ -89,16 +92,18 @@ signals:
     void devicesChanged();
     void currentDeviceChanged();
     void captureLevelChanged();
+    void playbackLevelChanged();
     void echoCancellationChanged();
 
 private:
-    void updateCaptureLevel();
+    void updateLevels();
 
     QStringList m_captureDevices;
     QStringList m_playbackDevices;
     int m_currentCaptureDevice = 0;
     int m_currentPlaybackDevice = 0;
     int m_captureLevel = 0;
+    int m_playbackLevel = 0;
     bool m_speakerMuted = false;
     bool m_microphoneMuted = false;
     bool m_echoCancellation = true;
