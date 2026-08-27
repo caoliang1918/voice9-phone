@@ -119,9 +119,19 @@ private:
                         const QString& direction, int duration);
     SipCall* findCall(int callId) const;
 
+    // 协商式转接（attended transfer）：hold 原通话 → 呼叫目标 → 接通后 REFER+Replaces
+    void onTransferConsultStateChanged(SipCall* consult);
+    void handleTransferStatus(int code);
+    void abortAttendedTransfer(const QString& reason);
+
     SipAccount* m_account = nullptr;
     SipCall* m_activeCall = nullptr;
     QList<SipCall*> m_callPool;
     QList<CallHistoryEntry> m_callHistory;
     int m_autoAnswerCountdown = 0;
+
+    // 协商转接状态：原通话（保持中）与协商呼叫（拨给转接目标）
+    SipCall* m_transferOrigCall = nullptr;
+    SipCall* m_transferConsultCall = nullptr;
+    bool m_transferReferSent = false; // REFER 已成功发出：后续两腿断开属服务端接管，不视为失败
 };

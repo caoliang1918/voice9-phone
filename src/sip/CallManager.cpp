@@ -125,12 +125,67 @@ void CallManager::hangupCall()
 
 void CallManager::transferCall(const QString& target)
 {
-    if (!m_activeCall) {
-        LOG_WARNING("No active call to transfer");
+    if (!m_account) {
+        LOG_ERROR("No SIP account configured");
         return;
     }
 
-    m_activeCall->transferCall(target);
+    if (!m_activeCall ||
+        m_activeCall->callState() != SipCall::CallState::Connected) {
+        LOG_WARNING("No connected call to transfer");
+        return;
+    }
+
+    if (m_transferConsultCall) {
+        LOG_WARNING("Attended transfer already in progress");
+        return;
+    }
+
+    // 协商式转接（attended transfer）第一阶段：
+    // 保持原通话，向转接目标发起协商呼叫，接通后再 REFER + Replaces 桥接两端
+    LOG_INFO("Attended transfer: holding current call, dialing " + target);
+
+    m_transferOrigCall = m_activeCall;
+    m_transferOrigCall->holdCall();
+    m_transferReferSent = false;
+
+    // REFER 受理状态回调：202 受理后挂原通话腿，目标应答替换 INVITE（200）后挂协商腿。
+    // 不能在发完 REFER 就挂协商腿，否则原对端还没收到带 Replaces 的 INVITE，dialog 已被本端 BYE 拆除导致替换失败
+    SipCall* orig = m_transferOrigCall;
+    QObject::connect(orig, &SipCall::transferStatusReceived, this,
+                     [this](int code) { handleTransferStatus(code); });
+
+    auto* call = new SipCall(*m_account);
+    call->setDirection(SipCall::CallDirection::Outgoing);
+    call->setRemoteNumber(target);
+    call->setTransferConsult(true);
+    m_callPool.append(call);
+    m_transferConsultCall = call;
+
+    // 连接信号
+    QObject::connect(call, &SipCall::stateChanged, [this, call]() {
+        emit callStateChanged();
+        if (call == m_transferConsultCall) {
+            onTransferConsultStateChanged(call);
+        }
+    });
+    QObject::connect(call, &SipCall::durationUpdated, [this]() {
+        emit callDurationChanged();
+    });
+
+    setActiveCall(call);
+
+    if (!call->makeCall(target, false)) {
+        // 协商呼叫发起失败，清理未建立的通话对象并恢复原通话
+        m_callPool.removeOne(call);
+        m_transferConsultCall = nullptr;
+        call->deleteLater();
+        LOG_ERROR("Failed to start consult call for transfer to: " + target);
+        abortAttendedTransfer(QStringLiteral("Failed to start transfer consult call"));
+        return;
+    }
+
+    LOG_INFO("Transfer consult call initiated to: " + target);
 }
 
 void CallManager::deflectCall(const QString& target)
@@ -141,6 +196,80 @@ void CallManager::deflectCall(const QString& target)
     }
 
     m_activeCall->deflectCall(target);
+}
+
+// 协商呼叫状态变化：接通即进入第二阶段（REFER + Replaces）
+void CallManager::onTransferConsultStateChanged(SipCall* consult)
+{
+    if (!m_transferOrigCall || m_transferReferSent) {
+        return;
+    }
+
+    if (consult->callState() == SipCall::CallState::Connected) {
+        LOG_INFO("Consult call connected, sending attended transfer REFER");
+        // REFER + Replaces：服务端将原通话对端与协商呼叫对端桥接。
+        // stateChanged 信号对同一状态可能重复触发（setCallState 与 onCallState 各发一次），
+        // 必须用 m_transferReferSent 防重，否则重复 REFER 会干扰服务端转接处理
+        if (m_transferOrigCall->transferReplaces(*consult)) {
+            m_transferReferSent = true;
+        }
+        // 本端两腿的挂断由 handleTransferStatus 按受理进度执行，
+        // 这里不再同步挂断，避免拆掉 Replaces 替换所需的 dialog
+    }
+}
+
+// 原通话上的 REFER 受理状态（202 受理 / NOTIFY 转接进度 / 失败）
+void CallManager::handleTransferStatus(int code)
+{
+    if (!m_transferReferSent) {
+        return;
+    }
+
+    if (code >= 200 && code < 300) {
+        // 转接目标已应答带 Replaces 的 INVITE（200）时，两腿都可以挂断；
+        // 仅 202 受理时先挂原通话腿，协商腿等桥接建立后再挂，
+        // 若服务端不再上报后续状态，协商腿保持接通由用户手动挂断也安全
+        if (code == 200) {
+            LOG_INFO("Attended transfer bridged, hanging up both legs");
+            if (m_transferConsultCall) {
+                m_transferConsultCall->hangupCall();
+                m_transferConsultCall = nullptr;
+            }
+            if (m_transferOrigCall) {
+                m_transferOrigCall->hangupCall();
+                m_transferOrigCall = nullptr;
+            }
+        } else if (m_transferOrigCall) {
+            LOG_INFO("Attended transfer accepted (" + QString::number(code) +
+                     "), hanging up original leg");
+            m_transferOrigCall->hangupCall();
+            m_transferOrigCall = nullptr;
+        }
+    } else if (code >= 300) {
+        // 转接被拒绝/失败：挂掉协商呼叫，其断开回调会恢复原通话
+        LOG_WARNING("Attended transfer rejected: " + QString::number(code));
+        m_transferReferSent = false;
+        if (m_transferConsultCall) {
+            m_transferConsultCall->hangupCall();
+        }
+    }
+}
+
+// 中止协商转接：恢复保持中的原通话
+void CallManager::abortAttendedTransfer(const QString& reason)
+{
+    SipCall* orig = m_transferOrigCall;
+    m_transferOrigCall = nullptr;
+    m_transferConsultCall = nullptr;
+    m_transferReferSent = false;
+
+    if (orig && orig->isOnHold()) {
+        orig->resumeCall();
+        setActiveCall(orig);
+    }
+    if (!reason.isEmpty()) {
+        emit callFailed(reason);
+    }
 }
 
 void CallManager::holdCall()
@@ -362,8 +491,33 @@ void CallManager::onCallEnded(int callId, const QString& number, int duration)
     // 查找断开的通话对象，获取断开原因
     SipCall* endedCall = findCall(callId);
 
-    // 外呼未接通即断开 → 通知 UI 显示失败原因
-    if (endedCall &&
+    // 协商呼叫结束处理：分两种情况：
+    // ① REFER 已发出（m_transferReferSent）：服务端（FreeSWITCH）接管桥接时会主动 BYE 掉
+    //    转接者的协商腿（实测在 REFER 后约 100ms 内），属转接完成的正常收尾——
+    //    此时主动挂掉保留中的原通话腿，干净退出，不能恢复原通话（否则转接被破坏）；
+    // ② REFER 未发出（未接通/用户取消/失败）：恢复保持中的原通话。
+    // 同时清除指针，避免对象延迟删除后残留悬空引用（转接状态回调中只做指针比较不解引用）
+    bool wasConsultCall = (endedCall == m_transferConsultCall);
+    if (wasConsultCall) {
+        m_transferConsultCall = nullptr;
+        if (m_transferReferSent) {
+            LOG_INFO("Consult call taken over by server, transfer completed");
+            m_transferReferSent = false;
+            if (m_transferOrigCall) {
+                m_transferOrigCall->hangupCall();
+                m_transferOrigCall = nullptr;
+            }
+        } else {
+            LOG_INFO("Transfer consult call ended before bridging, restoring original call");
+            abortAttendedTransfer(QStringLiteral("Transfer cancelled, original call restored"));
+        }
+    }
+    if (endedCall == m_transferOrigCall) {
+        m_transferOrigCall = nullptr;
+    }
+
+    // 外呼未接通即断开 → 通知 UI 显示失败原因（协商呼叫失败已由上方统一报转接取消）
+    if (!wasConsultCall && endedCall &&
         endedCall->direction() == SipCall::CallDirection::Outgoing &&
         duration == 0) {
         int code = endedCall->disconnectCode();
@@ -406,8 +560,19 @@ void CallManager::onCallEnded(int callId, const QString& number, int duration)
     addCallHistory(number, number, direction, duration);
     emit callEnded(number, duration);
 
-    // 清理活跃通话
-    setActiveCall(nullptr);
+    // 清理活跃通话：仅当前活跃通话结束时才切换；若池中还有其他存活通话
+    //（如协商转接时原通话先挂、协商呼叫还在），切换过去保持 UI 连续
+    if (m_activeCall == nullptr || m_activeCall == endedCall) {
+        SipCall* next = nullptr;
+        for (auto* c : m_callPool) {
+            if (c != endedCall &&
+                c->callState() != SipCall::CallState::Disconnected) {
+                next = c;
+                break;
+            }
+        }
+        setActiveCall(next);
+    }
 
     // 从池中移除并清理
     // 注意：本函数在 PJSIP 同步回调栈中被调用（hangup/回调 → onCallState → 这里），

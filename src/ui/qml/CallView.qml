@@ -856,11 +856,33 @@ Rectangle {
         title: "Transfer to"
         anchors.centerIn: parent
         modal: true
-        standardButtons: Dialog.Close
         width: 350
         // Dialog 子项用 Layout.fillWidth 时隐式宽度会反过来撑大弹窗导致出界，
         // 显式限定内容区宽度
         contentWidth: 350 - leftPadding - rightPadding
+
+        // 不用 standardButtons: Dialog.Close，其文案跟随系统语言（中文环境显示"关闭"），
+        // 自定义英文 Close 保持界面语言一致
+        footer: Item {
+            implicitWidth: 350 - transferDialog.leftPadding - transferDialog.rightPadding
+            implicitHeight: closeLabel.implicitHeight + 14
+
+            Label {
+                id: closeLabel
+                anchors.right: parent.right
+                anchors.rightMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Close"
+                color: "#2E7BD9"
+                font.pixelSize: 13
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: transferDialog.close()
+                }
+            }
+        }
 
         ColumnLayout {
             anchors.fill: parent
@@ -886,7 +908,7 @@ Rectangle {
 
                     Label {
                         anchors.centerIn: parent
-                        text: "转接"
+                        text: "Transfer"
                         color: "#FFFFFF"
                         font.pixelSize: 15
                     }
@@ -914,7 +936,7 @@ Rectangle {
 
                     Label {
                         anchors.centerIn: parent
-                        text: "忙转"
+                        text: "Deflect"
                         color: "#FFFFFF"
                         font.pixelSize: 15
                     }
@@ -935,7 +957,7 @@ Rectangle {
             }
 
             Label {
-                text: "转接：转给目标后本端保持在线；忙转：转给目标后本端立即挂断"
+                text: "Transfer: dial the target first, bridge after they answer; Deflect: blind redirect and hang up immediately"
                 color: "#99FFFFFF"
                 font.pixelSize: 12
                 Layout.fillWidth: true

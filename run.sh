@@ -41,21 +41,20 @@ stop_app() {
     fi
 }
 
-# 构建应用
+# 构建应用（增量编译；需要全量重建时先 ./run.sh clean）
 build_app() {
     log_info "Building Voice9Phone..."
     
     cd "$SCRIPT_DIR"
     
-    # 清理并创建 build 目录
-    rm -rf "$BUILD_DIR"
     mkdir -p "$BUILD_DIR"
     cd "$BUILD_DIR"
     
-    # CMake 配置
+    # CMake 配置：PJSIP 使用项目内重编的安装目录（含认证预发宏与外部 speex），
+    # 首次配置后走 CMake 缓存，增量编译不会重新配置；
+    # 不指定 CMAKE_OSX_ARCHITECTURES，按本机架构编译（与 PJSIP 静态库保持一致）
     cmake .. \
-        -DCMAKE_OSX_ARCHITECTURES=x86_64 \
-        -DPJSIP_ROOT=/usr/local \
+        -DPJSIP_ROOT="$SCRIPT_DIR/third_party/pjsip/install" \
         > /dev/null 2>&1
     
     # 编译
@@ -92,8 +91,8 @@ show_help() {
     echo "Usage: $0 [command]"
     echo ""
     echo "Commands:"
-    echo "  build     Build the application"
-    echo "  restart   Restart the application (stop + start)"
+    echo "  build     Build the application (incremental) then start"
+    echo "  restart   Restart the application (stop + start, no rebuild)"
     echo "  clean     Clean build directory"
     echo "  status    Show application status"
     echo "  help      Show this help message"

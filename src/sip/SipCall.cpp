@@ -157,21 +157,22 @@ void SipCall::hangupCall()
     }
 }
 
-void SipCall::transferCall(const QString& target)
+bool SipCall::transferReplaces(SipCall& destCall)
 {
     try {
         pjsua2::CallOpParam prm;
 
-        // 构建转接目标 URI
-        QString targetUri = buildSipUri(target);
-
-        this->xfer(targetUri.toStdString(), prm);
+        // REFER + Replaces：服务端把本通话对端与协商呼叫对端桥接，
+        // 替代直接 xfer(目标URI) 的盲转，实现"先呼叫确认、接通后再转"的协商式转接
+        this->xferReplaces(destCall, prm);
         setCallState(CallState::Transferring);
 
-        LOG_INFO("Transferring call to: " + targetUri);
+        LOG_INFO("Attended transfer (REFER + Replaces) sent");
+        return true;
 
     } catch (const pjsua2::Error& err) {
-        LOG_ERROR("Failed to transfer call: " + QString::fromStdString(err.reason));
+        LOG_ERROR("Failed to attended transfer: " + QString::fromStdString(err.reason));
+        return false;
     }
 }
 
@@ -452,11 +453,13 @@ void SipCall::onCallTransferStatus(pjsua2::OnCallTransferStatusParam& prm)
     LOG_INFO("Call transfer status: " + QString::number(prm.statusCode) +
              " (" + QString::fromStdString(prm.reason) + ")");
 
-    // 转接已确认受理且进行中时，本端通话仍保持连接状态
+    // 转接已确认受理且进行中时，本端通话仍保持连接状态（忙转场景）
     if (m_callState == CallState::Transferring &&
         prm.statusCode >= 200 && prm.statusCode < 300) {
         setCallState(CallState::Connected);
     }
+
+    emit transferStatusReceived(prm.statusCode);
 }
 
 // ─── 私有方法 ────────────────────────────────────────────────────────────────

@@ -344,6 +344,13 @@ pj_bool_t SipEndpoint::handleRawRxRequest(pjsip_rx_data* rdata)
         event = QString::fromUtf8(evHdr->hvalue.ptr, evHdr->hvalue.slen);
     }
 
+    // Event: refer 是 REFER 转接的进度通知，属于 evsub 已建立的订阅，
+    // 必须放行给 dialog usage 层处理（否则收不到 202/200 受理状态，转接进度丢失）。
+    // 本模块只拦截未被订阅的 NOTIFY（如 FreeSWITCH 的 Event: talk）
+    if (event.startsWith("refer", Qt::CaseInsensitive)) {
+        return PJ_FALSE;
+    }
+
     // 回复 200 OK（拦截后若不应答，dialog usage 层会回 500）
     pjsip_endpoint* endpt = pjsua_get_pjsip_endpt();
     pjsip_tx_data* tdata = nullptr;

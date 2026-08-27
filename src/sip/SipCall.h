@@ -58,16 +58,18 @@ public:
     void hangupCall();
 
     /**
-     * @brief 转接到目标号码（REFER 后本端保持在线，监控转接进度）
-     * @param target 转接目标号码
-     */
-    void transferCall(const QString& target);
-
-    /**
      * @brief 忙转到目标号码（REFER 后本端立即挂断）
      * @param target 忙转目标号码
      */
     void deflectCall(const QString& target);
+
+    /**
+     * @brief 协商式转接（attended transfer）：在本通话 dialog 内发 REFER + Replaces，
+     *        让对端与协商呼叫（destCall）的对端桥接。
+     *        由 CallManager 在协商呼叫接通后对原通话调用。
+     * @return REFER 是否成功发出（防止重复发送）
+     */
+    bool transferReplaces(SipCall& destCall);
 
     /**
      * @brief 保持通话
@@ -111,6 +113,10 @@ public:
     QString disconnectReason() const { return m_disconnectReason; }
 
     void setDirection(CallDirection dir) { m_direction = dir; }
+
+    // 协商转接的协商呼叫标记（Transfer 第一阶段拨给转接目标的那通呼叫）
+    bool isTransferConsult() const { return m_transferConsult; }
+    void setTransferConsult(bool v) { m_transferConsult = v; }
     void setRemoteNumber(const QString& number) { m_remoteNumber = number; }
     void setRemoteName(const QString& name) { m_remoteName = name; }
 
@@ -158,6 +164,8 @@ signals:
     void stateChanged();
     void mediaStateChanged();
     void durationUpdated();
+    // REFER 转接受理状态（SIP 状态码，2xx 表示服务端已受理）
+    void transferStatusReceived(int statusCode);
 
 private:
     void setCallState(CallState state);
@@ -189,6 +197,9 @@ private:
     QString m_disconnectReason;
 
     int m_autoAnswerCountdown = 0;
+
+    // 是否为协商转接的协商呼叫（Transfer 拨给转接目标的那通）
+    bool m_transferConsult = false;
 
     // 自动应答倒计时（由 PJSIP 事件轮询驱动 tickDuration 递减，
     // mainThreadOnly 模式下独立 QTimer 不可靠）
