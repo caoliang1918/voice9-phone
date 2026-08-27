@@ -1,5 +1,6 @@
 # CMake 构建目录
 build/
+build-*/
 cmake-build-*/
 
 # Qt 工程用户文件

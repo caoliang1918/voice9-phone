@@ -6,7 +6,22 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILD_DIR="$SCRIPT_DIR/build"
+
+# 检测本机架构：arm64 用 /opt/homebrew 依赖与 install-arm64 库；
+# x86_64 用 /usr/local 依赖与 install 库（同一台机器上两种构建产物相互独立）
+HOST_ARCH="$(uname -m)"
+if [ "$HOST_ARCH" = "arm64" ]; then
+    PJSIP_INSTALL="install-arm64"
+    QT_CMAKE_PREFIX="/opt/homebrew/opt/qt"
+    # 显式指定目标架构：若 cmake 为 x86_64 版（Rosetta 运行），
+    # 其宿主架构检测会误判为 x86_64，导致链接 arm64 库失败
+    ARCH_FLAG="-DCMAKE_OSX_ARCHITECTURES=arm64"
+else
+    PJSIP_INSTALL="install"
+    QT_CMAKE_PREFIX="/usr/local/opt/qt"
+    ARCH_FLAG=""
+fi
+BUILD_DIR="$SCRIPT_DIR/build-$HOST_ARCH"
 APP_PATH="$BUILD_DIR/Voice9Phone.app/Contents/MacOS/Voice9Phone"
 
 # 颜色输出
@@ -54,9 +69,12 @@ build_app() {
 
     # CMake 配置：PJSIP 使用项目内重编的安装目录（含认证预发宏与外部 speex），
     # 首次配置后走 CMake 缓存，增量编译不会重新配置；
-    # 不指定 CMAKE_OSX_ARCHITECTURES，按本机架构编译（与 PJSIP 静态库保持一致）
+    # 不指定 CMAKE_OSX_ARCHITECTURES，按本机架构编译（与 PJSIP 静态库保持一致）；
+    # Qt 为 keg-only 安装，需通过 CMAKE_PREFIX_PATH 显式指定前缀
     if ! cmake .. \
-        -DPJSIP_ROOT="$SCRIPT_DIR/third_party/pjsip/install" \
+        -DPJSIP_ROOT="$SCRIPT_DIR/third_party/pjsip/$PJSIP_INSTALL" \
+        -DCMAKE_PREFIX_PATH="$QT_CMAKE_PREFIX" \
+        $ARCH_FLAG \
         > "$BUILD_LOG" 2>&1; then
         log_error "CMake configure failed. Last 30 lines of $BUILD_LOG:"
         tail -30 "$BUILD_LOG"

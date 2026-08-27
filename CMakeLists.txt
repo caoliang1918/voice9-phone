@@ -39,6 +39,15 @@ set(PJSIP_LIB_DIR     "${PJSIP_ROOT}/lib")
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     set(ENV{PKG_CONFIG_PATH} "${PJSIP_LIB_DIR}/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+    # 构建架构判断：优先看显式指定的目标架构（CMAKE_OSX_ARCHITECTURES），
+    # 未指定时看宿主架构。Rosetta 下运行 x86_64 版 cmake 时宿主架构会被误判，
+    # 所以 run.sh 在 arm64 机器上显式传入 CMAKE_OSX_ARCHITECTURES=arm64
+    set(_is_arm64 FALSE)
+    if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+        set(_is_arm64 TRUE)
+    elseif(NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+        set(_is_arm64 TRUE)
+    endif()
     pkg_check_modules(PJPROJECT IMPORTED_TARGET REQUIRED libpjproject)
     # 静态链接需要 Libs.private 中的第三方编解码库和系统框架
     execute_process(
@@ -53,9 +62,13 @@ if(PkgConfig_FOUND)
         # 将 "-framework XXX" 合并为 "-Wl,-framework,XXX"，避免参数列表拆分后失效
         string(REPLACE "-framework " "-Wl,-framework," PJPROJECT_STATIC_LIBS "${PJPROJECT_STATIC_LIBS}")
         separate_arguments(_pj_static_flags UNIX_COMMAND "${PJPROJECT_STATIC_LIBS}")
-        # pc 文件未列全 FFmpeg 组件，补齐视频编解码需要的库
-        # （x86_64 的 ffmpeg@5 与 PJSIP 编译头版本匹配，在 /usr/local/opt/ffmpeg@5/lib）
-        list(APPEND _pj_static_flags -L/usr/local/opt/ffmpeg@5/lib -lavcodec -lavformat -lswresample)
+        # pc 文件未列全 FFmpeg 组件，补齐视频编解码需要的库。
+        # 库路径按构建架构选择（arm64: /opt/homebrew；x86_64: /usr/local）
+        if(_is_arm64)
+            list(APPEND _pj_static_flags -L/opt/homebrew/opt/ffmpeg@5/lib -lavcodec -lavformat -lswresample)
+        else()
+            list(APPEND _pj_static_flags -L/usr/local/opt/ffmpeg@5/lib -lavcodec -lavformat -lswresample)
+        endif()
     endif()
 endif()
 
@@ -212,11 +225,19 @@ target_link_libraries(Voice9Phone PRIVATE
 # 优先使用 pkg-config 提供的完整链接参数（含第三方编解码库），否则回退到逐个链接核心库
 if(PJPROJECT_FOUND)
     target_link_libraries(Voice9Phone PRIVATE PkgConfig::PJPROJECT)
+    # 第三方编解码库查找路径按构建架构选择（_is_arm64 见上方判断）
+    if(_is_arm64)
+        set(_brew_lib_hint /opt/homebrew/lib)
+    else()
+        set(_brew_lib_hint /usr/local/lib)
+    endif()
     # bcg729 在 pkg-config 的 Libs.private 中，需要显式链接
-    target_link_libraries(Voice9Phone PRIVATE bcg729)
-    # 项目内重编的 PJSIP 启用了 Opus 编解码器，但其 pkg-config 文件漏列 -lopus，
-    # 需显式补齐（x86_64 的 libopus.a 在 /usr/local/lib）
-    find_library(OPUS_LIB opus PATHS /usr/local/lib)
+    find_library(BCG729_LIB NAMES bcg729 libbcg729 PATHS ${_brew_lib_hint})
+    if(BCG729_LIB)
+        target_link_libraries(Voice9Phone PRIVATE ${BCG729_LIB})
+    endif()
+    # 项目内重编的 PJSIP 启用了 Opus 编解码器，但其 pkg-config 文件漏列 -lopus，需显式补齐
+    find_library(OPUS_LIB opus PATHS ${_brew_lib_hint})
     if(OPUS_LIB)
         target_link_libraries(Voice9Phone PRIVATE ${OPUS_LIB})
     endif()
