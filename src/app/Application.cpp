@@ -19,9 +19,6 @@ Application::Application(QObject* parent)
 
 Application::~Application()
 {
-    if (m_account) {
-        m_account->unregister();
-    }
     SipEndpoint::instance().shutdown();
 }
 
@@ -61,20 +58,14 @@ bool Application::initialize()
         AppConfig::instance().enableH264()
     );
 
-    // 5. 创建 SIP 账户
-    m_account = std::make_unique<SipAccount>(this);
-
-    // 6. 设置 CallManager 的账户引用
-    CallManager::instance().setAccount(m_account.get());
-
-    // 7. 初始化媒体设备
+    // 5. 初始化媒体设备
     AudioDeviceManager::instance().initialize();
     VideoDeviceManager::instance().initialize();
 
-    // 8. 建立信号连接
+    // 6. 建立信号连接
     setupConnections();
 
-    // 9. 启动本地 HTTP API 服务（外部接口触发 SIP 注册/查询状态）
+    // 7. 启动本地 HTTP API 服务（外部接口触发 SIP 注册/查询状态）
     m_apiServer = std::make_unique<ApiServer>(this, this);
     if (!m_apiServer->listen(kApiServerPort)) {
         LOG_WARNING("API server not started, port " + QString::number(kApiServerPort) +
@@ -84,11 +75,8 @@ bool Application::initialize()
     m_initialized = true;
     LOG_INFO("Application initialized successfully");
 
-    // 10. 如果配置了 SIP 账户信息，自动注册
-    if (!AppConfig::instance().sipServer().isEmpty() &&
-        !AppConfig::instance().sipUsername().isEmpty()) {
-        registerSipAccount();
-    }
+    // 8. 从配置加载全部账号并逐个注册（旧单账号配置会自动迁移为账号列表）
+    AccountManager::instance().loadFromConfig();
 
     return true;
 }
@@ -99,6 +87,7 @@ void Application::registerQmlTypes(QQmlApplicationEngine& engine)
     engine.rootContext()->setContextProperty("app", &Application::instance());
     engine.rootContext()->setContextProperty("callManager", &CallManager::instance());
     engine.rootContext()->setContextProperty("appConfig", &AppConfig::instance());
+    engine.rootContext()->setContextProperty("accountManager", &AccountManager::instance());
     engine.rootContext()->setContextProperty("audioDeviceManager", &AudioDeviceManager::instance());
     engine.rootContext()->setContextProperty("videoDeviceManager", &VideoDeviceManager::instance());
     engine.rootContext()->setContextProperty("mediaController", &MediaController::instance());
@@ -116,62 +105,62 @@ void Application::registerQmlTypes(QQmlApplicationEngine& engine)
     });
 }
 
+SipAccount* Application::account() const
+{
+    // 多账号模式下，状态栏等处展示默认账号（列表为空返回 nullptr）
+    return AccountManager::instance().defaultAccount();
+}
+
 void Application::registerSipAccount()
 {
-    if (!m_account) {
-        LOG_ERROR("No SIP account object");
-        return;
-    }
-
-    AppConfig& cfg = AppConfig::instance();
-
-    if (cfg.sipServer().isEmpty() || cfg.sipUsername().isEmpty()) {
-        LOG_WARNING("SIP account not fully configured");
-        return;
-    }
-
-    bool ok = m_account->configure(
-        cfg.sipServer(),
-        cfg.sipUsername(),
-        cfg.sipPassword(),
-        cfg.transport(),
-        cfg.sipDisplayName()
-    );
-
-    if (!ok) {
-        LOG_ERROR("Failed to register SIP account");
+    // 兼容旧接口：重新注册默认账号
+    SipAccount* acc = AccountManager::instance().defaultAccount();
+    if (acc) {
+        acc->configure(acc->server(), acc->username(), acc->password(),
+                       acc->transport(), acc->displayName());
+    } else {
+        LOG_WARNING("No SIP account to register");
     }
 }
 
 void Application::unregisterSipAccount()
 {
-    if (m_account) {
-        m_account->unregister();
+    // 兼容旧接口：注销默认账号
+    if (SipAccount* acc = AccountManager::instance().defaultAccount()) {
+        acc->unregister();
     }
 }
 
 bool Application::sipRegistered() const
 {
-    return m_account && m_account->regState() == SipAccount::RegState::Registered;
+    return AccountManager::instance().anyRegistered();
 }
 
 int Application::sipRegState() const
 {
-    if (!m_account) {
-        return static_cast<int>(SipAccount::RegState::Unregistered);
-    }
-    return static_cast<int>(m_account->regState());
+    SipAccount* acc = account();
+    return acc ? static_cast<int>(acc->regState())
+               : static_cast<int>(SipAccount::RegState::Unregistered);
 }
 
 QString Application::sipRegStateText() const
 {
-    return m_account ? m_account->regStateText() : QStringLiteral("Unregistered");
+    SipAccount* acc = account();
+    return acc ? acc->regStateText() : QStringLiteral("Unregistered");
 }
 
 void Application::setupConnections()
 {
-    // SIP 注册状态变化
-    QObject::connect(m_account.get(), &SipAccount::regStateChanged, [this]() {
+    // 任一账号注册状态变化 → 汇总属性刷新（account 属性指向默认账号，一并通知）
+    QObject::connect(&AccountManager::instance(), &AccountManager::accountRegStateChanged,
+                     [this]() {
+        emit sipRegisteredChanged();
+    });
+
+    // 默认外呼账号切换 → account 属性指向新默认账号，
+    // 用同一个信号通知（account 的 NOTIFY 是 sipRegisteredChanged）
+    QObject::connect(&AccountManager::instance(), &AccountManager::defaultAccountIdChanged,
+                     [this]() {
         emit sipRegisteredChanged();
     });
 

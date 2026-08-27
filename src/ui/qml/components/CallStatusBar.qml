@@ -15,7 +15,7 @@ Rectangle {
         anchors.rightMargin: 16
         spacing: 12
 
-        // SIP 注册状态
+        // 默认外呼账号切换（多账号）：左上角点击弹菜单切换，绿点跟随其注册状态
         RowLayout {
             spacing: 8
 
@@ -24,25 +24,97 @@ Rectangle {
                 height: 10
                 radius: 5
                 color: {
-                    if (app.sipRegistered) return "#2ECC71"
-                    if (appConfig && appConfig.sipServer === "") return "#95A5A6"
-                    return "#E74C3C"
+                    // defaultAccountRegState：0=未注册 1=注册中 2=已注册 3=注册失败
+                    if (accountManager.defaultAccountRegState === 2) return "#2ECC71"
+                    if (accountManager.defaultAccountRegState === 3) return "#E74C3C"
+                    return "#95A5A6"
                 }
             }
 
             Label {
-                text: {
-                    // 已注册时显示账号标识：显示名称优先，未填则回退用户名（参考 Linphone）
-                    if (app.sipRegistered) {
-                        if (appConfig && appConfig.sipDisplayName.trim() !== "")
-                            return appConfig.sipDisplayName
-                        return appConfig ? appConfig.sipUsername : "Registered"
-                    }
-                    if (appConfig && appConfig.sipServer === "") return "Not configured"
-                    return "Unregistered"
-                }
+                visible: accountManager.count === 0
+                text: "Not configured"
                 font.pixelSize: 13
                 color: "#2C3E50"
+            }
+
+            // 轻量账号切换器：点击弹菜单选账号，不占焦点、无高亮框
+            // （原生 ComboBox 获得焦点后 Material 主题会绘制高亮边框，不合适状态栏）
+            Item {
+                id: accountSwitcher
+                visible: accountManager.count > 0
+                implicitWidth: currentLabel.implicitWidth + menuArrow.implicitWidth + 6
+                implicitHeight: 32
+
+                // JS 辅助：取指定行账号的显示名（显示名优先，回退用户名）
+                function displayNameAt(i) {
+                    var idx = accountManager.index(i, 0)
+                    var name = accountManager.data(idx, 259)   // DisplayNameRole
+                    var id = accountManager.data(idx, 258)     // UsernameRole
+                    return name !== "" ? name : id
+                }
+                function accountIdAt(i) {
+                    return accountManager.data(accountManager.index(i, 0), 257)  // AccountIdRole
+                }
+                function defaultIndex() {
+                    var defId = accountManager.defaultAccountId
+                    for (var i = 0; i < accountManager.count; ++i) {
+                        if (accountIdAt(i) === defId) return i
+                    }
+                    return 0
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: 4
+
+                    Label {
+                        id: currentLabel
+                        Layout.alignment: Qt.AlignVCenter
+                        text: accountManager.count > 0
+                              ? accountSwitcher.displayNameAt(accountSwitcher.defaultIndex())
+                              : ""
+                        font.pixelSize: 13
+                        color: "#2C3E50"
+                    }
+
+                    Label {
+                        id: menuArrow
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "\u25BE"   // ▾ 小箭头提示可切换
+                        font.pixelSize: 10
+                        color: "#7F8C8D"
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: accountMenu.open()
+                }
+
+                Menu {
+                    id: accountMenu
+                    y: parent.height
+
+                    // 重建菜单项：账号数或默认账号变化时刷新
+                    Instantiator {
+                        model: accountManager.count
+                        onObjectAdded: function(index, object) { accountMenu.insertItem(index, object) }
+                        onObjectRemoved: function(index, object) { accountMenu.removeItem(object) }
+                        delegate: MenuItem {
+                            text: accountSwitcher.displayNameAt(index)
+                            font.pixelSize: 13
+                            onClicked: {
+                                var id = accountSwitcher.accountIdAt(index)
+                                if (id !== "") {
+                                    accountManager.defaultAccountId = id
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

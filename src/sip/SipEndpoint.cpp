@@ -30,6 +30,26 @@ static pj_bool_t voice9NotifyOnRxRequest(pjsip_rx_data* rdata)
     return SipEndpoint::instance().handleRawRxRequest(rdata);
 }
 
+static QString printPjsipMsg(const pjsip_msg* msg);
+
+// 自定义模块：打印发出的 INVITE 完整报文。
+// 用于排查 From/To 等头域是否被本端正确构建（与收到 INVITE 的日志对齐，
+// 便于区分问题出在本端报文还是服务器转发环节）。仅观察不拦截。
+static char s_txModuleName[] = "mod-voice9-tx-trace";
+static pjsip_module s_txModule;
+
+static pj_bool_t voice9TxOnRequest(pjsip_tx_data* tdata)
+{
+    if (!tdata || !tdata->msg || tdata->msg->type != PJSIP_REQUEST_MSG) {
+        return PJ_FALSE;
+    }
+    const pj_str_t* methodName = &tdata->msg->line.req.method.name;
+    if (pj_stricmp2(methodName, "INVITE") == 0) {
+        LOG_INFO("Sending INVITE:\n" + printPjsipMsg(tdata->msg));
+    }
+    return PJ_FALSE;
+}
+
 // 将 pjsip 消息序列化为字符串（缓冲不足时自动扩容，便于打印完整 INVITE/SDP）
 static QString printPjsipMsg(const pjsip_msg* msg)
 {
@@ -106,6 +126,11 @@ bool SipEndpoint::initialize()
         // Kamailio 不认客户端自带的 alias 参数，留着只会干扰服务端 NAT 处理
         pjsip_cfg()->endpt.req_has_via_alias = PJ_FALSE;
 
+        // From/To 头携带端口（PJSIP 默认省略，见 ticket #1141）。
+        // 服务器按完整 URI 做账号/路由匹配，与标准 IP 话机（如 Fanvil）保持一致，
+        // 避免 From/To 里的账号地址与注册地址端口不一致引起歧义
+        pjsip_cfg()->endpt.allow_port_in_fromto_hdr = PJ_TRUE;
+
         // 启动传输层：本地端口使用 1xxxx 随机端口（绑定失败时换新端口重试）
         auto createTransport = [this](pjsip_transport_type_e type, const char* typeName,
                                       pjsua2::TransportId& outId, int& outPort) -> bool {
@@ -181,6 +206,23 @@ bool SipEndpoint::initialize()
             }
         }
 
+        // 发出 INVITE 的跟踪模块（仅打印日志，观察者角色，优先级放最低不影响处理链）
+        if (!m_txModuleRegistered) {
+            pj_bzero(&s_txModule, sizeof(s_txModule));
+            s_txModule.name = pj_str(s_txModuleName);
+            s_txModule.id = -1;
+            s_txModule.priority = PJSIP_MOD_PRIORITY_TRANSPORT_LAYER - 1;
+            s_txModule.on_tx_request = &voice9TxOnRequest;
+            pj_status_t txStatus = pjsip_endpt_register_module(
+                pjsua_get_pjsip_endpt(), &s_txModule);
+            if (txStatus == PJ_SUCCESS) {
+                m_txModuleRegistered = true;
+            } else {
+                LOG_ERROR("Failed to register tx trace module, status: "
+                          + QString::number(txStatus));
+            }
+        }
+
         // 非阻塞轮询 PJSIP 事件（libHandleEvents(0) 立即返回，锁持有极短）
         // 10ms 间隔平衡响应性和 Qt 事件循环健康
         m_pollTimer = new QTimer(this);
@@ -222,6 +264,11 @@ void SipEndpoint::shutdown()
                 pjsip_endpt_unregister_module(pjsua_get_pjsip_endpt(),
                                               &s_notifyModule);
                 m_notifyModuleRegistered = false;
+            }
+            if (m_txModuleRegistered) {
+                pjsip_endpt_unregister_module(pjsua_get_pjsip_endpt(),
+                                              &s_txModule);
+                m_txModuleRegistered = false;
             }
             // 反注册 G.729 编解码器
             pjmedia_codec_bcg729_deinit();

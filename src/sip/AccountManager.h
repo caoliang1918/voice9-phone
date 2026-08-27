@@ -1,0 +1,116 @@
+#pragma once
+
+#include <QObject>
+#include <QAbstractListModel>
+#include <QList>
+#include <memory>
+
+#include "SipAccount.h"
+
+/**
+ * @brief 多 SIP 账号管理器
+ *
+ * 以 QAbstractListModel 形式向 QML 暴露账号列表（设置页账号管理、
+ * 拨号盘外呼账号下拉共用），支持：
+ * - 添加/删除账号（单个删除）
+ * - 多账号同时注册（每个账号一个 pjsua2::Account 实例）
+ * - 设置默认外呼账号
+ *
+ * 账号唯一标识为 username@server；列表顺序即展示顺序。
+ */
+class AccountManager : public QAbstractListModel
+{
+    Q_OBJECT
+
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(QString defaultAccountId READ defaultAccountId WRITE setDefaultAccountId NOTIFY defaultAccountIdChanged)
+    Q_PROPERTY(bool anyRegistered READ anyRegistered NOTIFY anyRegStateChanged)
+    // 默认外呼账号的注册状态（SipAccount::RegState 枚举值，无账号时为 Unregistered），
+    // 供状态栏账号指示点绑定（注册/失败/切换默认账号时都会变化）
+    Q_PROPERTY(int defaultAccountRegState READ defaultAccountRegState NOTIFY defaultAccountRegStateChanged)
+
+public:
+    enum Roles {
+        AccountIdRole = Qt::UserRole + 1,
+        UsernameRole,
+        DisplayNameRole,
+        ServerRole,
+        TransportRole,
+        RegStateRole,        // SipAccount::RegState 枚举值
+        RegStateTextRole,
+        IsDefaultRole,
+        SipUriRole
+    };
+    Q_ENUM(Roles)
+
+    static AccountManager& instance();
+
+    // ─── QAbstractListModel ────────────────────────────────────────────────
+    int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    int count() const { return m_accounts.size(); }
+    QString defaultAccountId() const { return m_defaultAccountId; }
+    bool anyRegistered() const;
+    int defaultAccountRegState() const;
+
+    /**
+     * @brief 默认外呼账号（列表为空返回 nullptr）
+     */
+    SipAccount* defaultAccount() const;
+
+    /**
+     * @brief 按账号标识查找
+     */
+    SipAccount* findAccount(const QString& accountId) const;
+
+    /**
+     * @brief 添加账号并发起注册（同 id 已存在则重新配置）
+     * @return 账号唯一标识；参数不合法返回空串
+     */
+    Q_INVOKABLE QString addAccount(const QString& server,
+                                   const QString& username,
+                                   const QString& password,
+                                   const QString& transport = "TCP",
+                                   const QString& displayName = QString());
+
+    /**
+     * @brief 删除账号（注销并移出列表）；删除默认账号时自动切到首个剩余账号
+     */
+    Q_INVOKABLE void removeAccount(const QString& accountId);
+
+    /**
+     * @brief 重新注册指定账号（注册失败后手动重试）
+     */
+    Q_INVOKABLE void reRegister(const QString& accountId);
+
+    /**
+     * @brief 注销指定账号（保留配置）
+     */
+    Q_INVOKABLE void unregisterAccount(const QString& accountId);
+
+    /**
+     * @brief 从配置加载全部账号并逐个注册
+     */
+    void loadFromConfig();
+
+signals:
+    void countChanged();
+    void defaultAccountIdChanged();
+    void anyRegStateChanged();
+    void defaultAccountRegStateChanged();
+    /**
+     * @brief 任一账号注册状态变化（Application 汇总状态用）
+     */
+    void accountRegStateChanged();
+
+private:
+    explicit AccountManager(QObject* parent = nullptr);
+
+    void setDefaultAccountId(const QString& accountId);
+    void persist() const;
+
+    QList<SipAccount*> m_accounts;
+    QString m_defaultAccountId;
+};

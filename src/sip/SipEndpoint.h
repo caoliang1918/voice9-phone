@@ -90,6 +90,7 @@ private:
     QTimer* m_pollTimer = nullptr;
     bool m_initialized = false;
     bool m_notifyModuleRegistered = false;
+    bool m_txModuleRegistered = false;
     pjsua2::TransportId m_udpTransportId = -1;
     pjsua2::TransportId m_tcpTransportId = -1;
     int m_udpPort = 0;

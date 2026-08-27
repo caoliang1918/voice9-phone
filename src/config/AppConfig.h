@@ -3,10 +3,12 @@
 #include <QObject>
 #include <QString>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QFile>
 #include <QStandardPaths>
 #include <QDir>
+#include <QList>
 
 /**
  * @brief 应用配置管理
@@ -45,6 +47,28 @@ public:
     ~AppConfig() override;
 
     static AppConfig& instance();
+
+    // ─── 多账号（AccountManager 使用；旧的单账号字段仅作兼容迁移）─────────
+
+    /**
+     * @brief SIP 账号条目（持久化用）
+     */
+    struct SipAccountEntry {
+        QString server;
+        QString username;
+        QString password;
+        QString transport;
+        QString displayName;
+    };
+
+    QList<SipAccountEntry> sipAccounts() const;
+    QString defaultAccountId() const;
+
+    /**
+     * @brief 保存账号列表与默认账号（整体覆写，由 AccountManager 调用）
+     */
+    void saveSipAccounts(const QList<SipAccountEntry>& accounts,
+                          const QString& defaultAccountId);
 
     // SIP
     QString sipServer() const { return m_sipServer; }
@@ -108,7 +132,11 @@ signals:
 private:
     QString configFilePath() const;
 
-    // SIP
+    // 多账号
+    QList<SipAccountEntry> m_sipAccounts;
+    QString m_defaultAccountId;
+
+    // SIP（旧单账号字段，仅用于旧配置迁移与兼容读取）
     QString m_sipServer;
     QString m_sipUsername;
     QString m_sipDisplayName;

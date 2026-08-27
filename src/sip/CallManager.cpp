@@ -1,5 +1,6 @@
 #include "CallManager.h"
 #include "SipAccount.h"
+#include "AccountManager.h"
 #include "SipEndpoint.h"
 #include "config/AppConfig.h"
 #include "utils/Logger.h"
@@ -57,11 +58,23 @@ void CallManager::setAccount(SipAccount* account)
     m_account = account;
 }
 
+SipAccount* CallManager::resolveAccount(const QString& accountId) const
+{
+    // 多账号：优先按指定账号查找，否则取默认外呼账号
+    if (!accountId.isEmpty()) {
+        return AccountManager::instance().findAccount(accountId);
+    }
+    SipAccount* def = AccountManager::instance().defaultAccount();
+    return def ? def : m_account; // 账号列表为空时回退到旧单账号引用
+}
+
 // ─── 通话操作 ────────────────────────────────────────────────────────────────
 
-void CallManager::makeCall(const QString& number, bool videoEnabled)
+void CallManager::makeCall(const QString& number, bool videoEnabled,
+                            const QString& accountId)
 {
-    if (!m_account) {
+    SipAccount* account = resolveAccount(accountId);
+    if (!account) {
         LOG_ERROR("No SIP account configured");
         emit callFailed(QStringLiteral("No SIP account configured"));
         return;
@@ -73,7 +86,9 @@ void CallManager::makeCall(const QString& number, bool videoEnabled)
         return;
     }
 
-    auto* call = new SipCall(*m_account);
+    LOG_INFO("Outgoing call via account: " + account->accountId());
+
+    auto* call = new SipCall(*account);
     call->setDirection(SipCall::CallDirection::Outgoing);
     call->setRemoteNumber(number);
     m_callPool.append(call);
@@ -125,11 +140,6 @@ void CallManager::hangupCall()
 
 void CallManager::transferCall(const QString& target)
 {
-    if (!m_account) {
-        LOG_ERROR("No SIP account configured");
-        return;
-    }
-
     if (!m_activeCall ||
         m_activeCall->callState() != SipCall::CallState::Connected) {
         LOG_WARNING("No connected call to transfer");
@@ -155,7 +165,10 @@ void CallManager::transferCall(const QString& target)
     QObject::connect(orig, &SipCall::transferStatusReceived, this,
                      [this](int code) { handleTransferStatus(code); });
 
-    auto* call = new SipCall(*m_account);
+    // 协商呼叫必须走原通话同一账号（多账号场景下 REFER+Replaces 的 dialog 要匹配）
+    auto* call = new SipCall(m_transferOrigCall->sipAccount()
+                                 ? *m_transferOrigCall->sipAccount()
+                                 : *resolveAccount(QString()));
     call->setDirection(SipCall::CallDirection::Outgoing);
     call->setRemoteNumber(target);
     call->setTransferConsult(true);
@@ -409,7 +422,16 @@ void CallManager::handleIncomingCall(int callId)
 
 void CallManager::handleIncomingCall(int callId, const QString& v9CallId)
 {
-    if (!m_account) {
+    handleIncomingCall(callId, v9CallId, nullptr);
+}
+
+void CallManager::handleIncomingCall(int callId, const QString& v9CallId, SipAccount* account)
+{
+    // 来电所属账号：SipAccount 回调传入；为空时回退到旧单账号引用
+    if (!account) {
+        account = m_account;
+    }
+    if (!account) {
         LOG_ERROR("No SIP account for incoming call");
         return;
     }
@@ -418,7 +440,7 @@ void CallManager::handleIncomingCall(int callId, const QString& v9CallId)
         LOG_WARNING("Already in a call, rejecting incoming call (busy)");
         // 忙线拒接：临时包装该 call id 后以 486 Busy 应答
         try {
-            pjsua2::Call busyCall(*m_account, callId);
+            pjsua2::Call busyCall(*account, callId);
             pjsua2::CallOpParam prm;
             prm.statusCode = PJSIP_SC_BUSY_HERE;
             busyCall.hangup(prm);
@@ -429,7 +451,7 @@ void CallManager::handleIncomingCall(int callId, const QString& v9CallId)
     }
 
     // 创建新的 SipCall 对象（直接用 callId 包装，避免双重包装）
-    auto* call = new SipCall(*m_account, callId);
+    auto* call = new SipCall(*account, callId);
     call->setDirection(SipCall::CallDirection::Incoming);
 
     // 解析来电号码

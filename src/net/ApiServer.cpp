@@ -2,6 +2,7 @@
 #include "app/Application.h"
 #include "config/AppConfig.h"
 #include "sip/CallManager.h"
+#include "sip/AccountManager.h"
 #include "sip/SipEndpoint.h"
 #include "utils/Logger.h"
 
@@ -175,20 +176,27 @@ void ApiServer::handleRegister(QTcpSocket* socket, const QByteArray& body)
         return;
     }
 
-    // 写入配置（自动持久化）并触发注册，与设置页注册走同一条链路
-    AppConfig& cfg = AppConfig::instance();
-    cfg.setSipUsername(username);
-    cfg.setSipDisplayName(displayName);
-    cfg.setSipPassword(secret);
-    cfg.setSipServer(server);
-
-    m_app->registerSipAccount();
+    // 多账号：走 AccountManager 新增/更新账号（同 username@server 覆盖重配）
+    QString transport = obj.value("transport").toString().trimmed();
+    if (transport.isEmpty()) {
+        transport = "TCP";
+    }
+    QString accountId = AccountManager::instance().addAccount(
+        server, username, secret, transport, displayName);
+    if (accountId.isEmpty()) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = "Failed to add account";
+        sendJson(socket, 500, "Internal Server Error", err);
+        return;
+    }
 
     QJsonObject resp;
     resp["success"] = true;
     resp["message"] = "Register initiated";
     resp["username"] = username;
     resp["server"] = server;
+    resp["account_id"] = accountId;
     sendJson(socket, 200, "OK", resp);
 }
 

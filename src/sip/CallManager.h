@@ -61,7 +61,8 @@ public:
 
     // ─── 通话操作（供 QML 调用）────────────────────────────────────────────
 
-    Q_INVOKABLE void makeCall(const QString& number, bool videoEnabled = false);
+    Q_INVOKABLE void makeCall(const QString& number, bool videoEnabled = false,
+                              const QString& accountId = QString());
     Q_INVOKABLE void answerCall();
     Q_INVOKABLE void hangupCall();
     Q_INVOKABLE void transferCall(const QString& target);
@@ -101,6 +102,10 @@ public:
 
     void handleIncomingCall(int callId);
     void handleIncomingCall(int callId, const QString& v9CallId);
+    /**
+     * @brief 多账号：来电走所属账号（由 SipAccount::onIncomingCall 传入 this）
+     */
+    void handleIncomingCall(int callId, const QString& v9CallId, SipAccount* account);
     void onCallEnded(int callId, const QString& number, int duration);
 
 signals:
@@ -115,6 +120,10 @@ signals:
 
 private:
     void setActiveCall(SipCall* call);
+    /**
+     * @brief 解析外呼账号：非空 accountId 精确查找，否则取默认账号
+     */
+    SipAccount* resolveAccount(const QString& accountId) const;
     void addCallHistory(const QString& number, const QString& name,
                         const QString& direction, int duration);
     SipCall* findCall(int callId) const;

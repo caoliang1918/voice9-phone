@@ -34,91 +34,165 @@ Item {
 
             // ── SIP 账户设置 ─────────────────────────────────────────────
             GroupBox {
-                title: "SIP 账户"
+                title: "SIP 账号（多账号同时在线）"
                 Layout.fillWidth: true
 
-                GridLayout {
-                    columns: 2
-                    columnSpacing: 16
-                    rowSpacing: 12
+                ColumnLayout {
                     anchors.fill: parent
+                    spacing: 12
 
-                    Label { text: "注册地址:" }
-                    TextField {
-                        Layout.fillWidth: true
-                        text: appConfig.sipServer
-                        placeholderText: "sip.example.com:5060"
-                        onEditingFinished: appConfig.sipServer = text
+                    // 账号列表
+                    Repeater {
+                        model: accountManager
+
+                        delegate: Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 72
+                            radius: 8
+                            color: "#F2F5F8"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                spacing: 12
+
+                                // 账号信息 + 状态
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Label {
+                                        text: (displayName !== "" ? displayName + " — " : "") + username
+                                        font.bold: true
+                                        font.pixelSize: 14
+                                    }
+                                    Label {
+                                        text: sipUri + "  ·  " + transport
+                                        font.pixelSize: 11
+                                        color: "#78848D"
+                                    }
+                                    Label {
+                                        text: regStateText
+                                        font.pixelSize: 11
+                                        color: {
+                                            if (regState === regStateRegistered) return "#2ECC71"
+                                            if (regState === regStateFailed) return "#E74C3C"
+                                            return "#78848D"
+                                        }
+                                    }
+                                }
+
+                                // 重新注册（失败重试）
+                                Button {
+                                    text: "重注"
+                                    flat: true
+                                    onClicked: accountManager.reRegister(accountId)
+                                }
+
+                                // 删除账号（单个）
+                                Button {
+                                    text: "删除"
+                                    flat: true
+                                    Material.foreground: Material.Red
+                                    onClicked: accountManager.removeAccount(accountId)
+                                }
+                            }
+                        }
                     }
 
-                    Label { text: "用户名:" }
-                    TextField {
-                        Layout.fillWidth: true
-                        text: appConfig.sipUsername
-                        placeholderText: "username"
-                        onEditingFinished: appConfig.sipUsername = text
+                    Label {
+                        visible: accountManager.count === 0
+                        text: "暂无账号，点击下方“添加账号”注册"
+                        color: "#78848D"
+                        font.pixelSize: 12
                     }
 
-                    // 显示名称（可选，参考 Linphone）：非空时注册标识为 "名称" <sip:...>
-                    Label { text: "显示名称(可选):" }
-                    TextField {
-                        Layout.fillWidth: true
-                        text: appConfig.sipDisplayName
-                        placeholderText: "display name"
-                        onEditingFinished: appConfig.sipDisplayName = text
+                    // 展开/收起添加账号表单
+                    Button {
+                        text: addForm.visible ? "收起" : "+ 添加账号"
+                        flat: true
+                        onClicked: addForm.visible = !addForm.visible
                     }
 
-                    Label { text: "密码:" }
-                    TextField {
+                    // 添加账号表单
+                    ColumnLayout {
+                        id: addForm
+                        visible: false
+                        spacing: 10
                         Layout.fillWidth: true
-                        text: appConfig.sipPassword
-                        placeholderText: "password"
-                        echoMode: TextInput.Password
-                        onEditingFinished: appConfig.sipPassword = text
-                    }
 
-                    Label { text: "传输协议:" }
-                    ComboBox {
-                        Layout.fillWidth: true
-                        model: ["UDP", "TCP", "TLS"]
-                        // currentIndex 早期求值时模型可能未就绪导致空白，
-                        // 组件完成后显式同步一次；后续配置变化靠绑定自动跟随
-                        currentIndex: indexOfValue(appConfig.transport)
-                        Component.onCompleted: currentIndex = indexOfValue(appConfig.transport)
-                        onActivated: appConfig.transport = currentText
-                    }
-                }
-            }
+                        GridLayout {
+                            columns: 2
+                            columnSpacing: 16
+                            rowSpacing: 10
+                            Layout.fillWidth: true
 
-            // 注册/注销切换按钮
-            Button {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 200
-                font.pixelSize: 16
-                font.bold: true
+                            Label { text: "注册地址:" }
+                            TextField {
+                                id: newServer
+                                Layout.fillWidth: true
+                                placeholderText: "sip.example.com:5060"
+                            }
 
-                // 未填写账号信息时不可用；注册过程中禁用，避免重复点击
-                enabled: appConfig.sipServer !== "" && appConfig.sipUsername !== ""
-                         && app.sipRegState !== regStateRegistering
+                            Label { text: "用户名:" }
+                            TextField {
+                                id: newUsername
+                                Layout.fillWidth: true
+                                placeholderText: "username"
+                            }
 
-                text: {
-                    if (app.sipRegState === regStateRegistered) return "Unregister"
-                    if (app.sipRegState === regStateRegistering) return "Registering..."
-                    if (app.sipRegState === regStateFailed) return "Re-register"
-                    return "Register"
-                }
+                            Label { text: "密码:" }
+                            TextField {
+                                id: newPassword
+                                Layout.fillWidth: true
+                                placeholderText: "password"
+                                echoMode: TextInput.Password
+                            }
 
-                Material.background: {
-                    if (app.sipRegState === regStateRegistered) return Material.Red
-                    if (app.sipRegState === regStateFailed) return Material.Orange
-                    return Material.Green
-                }
+                            Label { text: "显示名称(可选):" }
+                            TextField {
+                                id: newDisplayName
+                                Layout.fillWidth: true
+                                placeholderText: "display name"
+                            }
 
-                onClicked: {
-                    if (app.sipRegState === regStateRegistered) {
-                        app.unregisterSipAccount()
-                    } else {
-                        app.registerSipAccount()
+                            Label { text: "传输协议:" }
+                            ComboBox {
+                                id: newTransport
+                                Layout.fillWidth: true
+                                model: ["UDP", "TCP", "TLS"]
+                                currentIndex: 1
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.alignment: Qt.AlignRight
+                            spacing: 10
+
+                            Button {
+                                text: "取消"
+                                flat: true
+                                onClicked: addForm.visible = false
+                            }
+                            Button {
+                                text: "添加并注册"
+                                Material.background: Material.Green
+                                Material.foreground: "white"
+                                enabled: newServer.text !== "" && newUsername.text !== ""
+                                         && newPassword.text !== ""
+                                onClicked: {
+                                    accountManager.addAccount(newServer.text, newUsername.text,
+                                                              newPassword.text,
+                                                              newTransport.currentText,
+                                                              newDisplayName.text)
+                                    newServer.text = ""
+                                    newUsername.text = ""
+                                    newPassword.text = ""
+                                    newDisplayName.text = ""
+                                    addForm.visible = false
+                                }
+                            }
+                        }
                     }
                 }
             }

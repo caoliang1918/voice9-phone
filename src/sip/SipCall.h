@@ -6,6 +6,8 @@
 #include <QVariantMap>
 #include "pjsua2_compat.h"
 
+class SipAccount;
+
 /**
  * @brief SIP 通话会话管理
  *
@@ -37,6 +39,11 @@ public:
 
     explicit SipCall(pjsua2::Account& acc, int callId = PJSUA_INVALID_ID);
     ~SipCall() override;
+
+    /**
+     * @brief 本通话所属的 SIP 账号（多账号场景下转接等后续操作须复用同一账号）
+     */
+    SipAccount* sipAccount() const { return m_sipAccount; }
 
     // ─── 通话操作 ────────────────────────────────────────────────────────────
 
@@ -185,6 +192,7 @@ private:
 
     CallState m_callState = CallState::Idle;
     CallDirection m_direction = CallDirection::Outgoing;
+    SipAccount* m_sipAccount = nullptr; // 所属账号（构造时由 acc 转型保存）
     QString m_remoteNumber;
     QString m_remoteName;
     int m_durationSeconds = 0;

@@ -15,6 +15,11 @@ class SipAccount : public QObject, public pjsua2::Account
     Q_OBJECT
 
     Q_PROPERTY(QString sipUri READ sipUri NOTIFY sipUriChanged)
+    Q_PROPERTY(QString accountId READ accountId NOTIFY accountInfoChanged)
+    Q_PROPERTY(QString username READ username NOTIFY accountInfoChanged)
+    Q_PROPERTY(QString displayName READ displayName NOTIFY accountInfoChanged)
+    Q_PROPERTY(QString server READ server NOTIFY accountInfoChanged)
+    Q_PROPERTY(QString transport READ transport NOTIFY accountInfoChanged)
 
 public:
     enum class RegState {
@@ -62,6 +67,19 @@ public:
      */
     QString sipUri() const { return m_sipUri; }
 
+    // ─── 多账号信息（供 AccountManager 管理与展示）─────────────────────────
+
+    /**
+     * @brief 账号唯一标识（username@server，用作多账号的增删/默认主键）
+     */
+    QString accountId() const { return m_username + "@" + m_server; }
+
+    QString username() const { return m_username; }
+    QString displayName() const { return m_displayName; }
+    QString server() const { return m_server; }
+    QString transport() const { return m_transport; }
+    QString password() const { return m_password; }
+
     // ─── pjsua2::Account 回调 ────────────────────────────────────────────────
 
     /**
@@ -83,6 +101,10 @@ signals:
     void regStateChanged();
     void incomingCall(int callId, const QString& fromNumber, const QString& fromName);
     void sipUriChanged();
+    /**
+     * @brief 账号信息（用户名/服务器/显示名等）变化
+     */
+    void accountInfoChanged();
 
 private:
     void setRegState(RegState state);
@@ -92,4 +114,7 @@ private:
     QString m_sipUri;
     QString m_server;
     QString m_username;
+    QString m_displayName;
+    QString m_transport;
+    QString m_password;
 };

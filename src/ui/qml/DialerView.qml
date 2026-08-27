@@ -63,6 +63,8 @@ Item {
             }
         }
 
+        // 默认外呼账号在顶部状态栏（左上角）切换，拨号盘不再单独提供下拉
+
         // 数字键盘
         NumberPad {
             id: numberPad
@@ -136,7 +138,8 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         if (numberField.text.length > 0) {
-                            callManager.makeCall(numberField.text)
+                            // 默认外呼账号由顶部状态栏切换，这里不传 accountId 走默认
+                            callManager.makeCall(numberField.text, false)
                         }
                     }
                 }

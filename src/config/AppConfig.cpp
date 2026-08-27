@@ -135,6 +135,26 @@ void AppConfig::setEnableH264(bool enabled)
     }
 }
 
+// ─── 多账号存取 ──────────────────────────────────────────────────────────────
+
+QList<AppConfig::SipAccountEntry> AppConfig::sipAccounts() const
+{
+    return m_sipAccounts;
+}
+
+QString AppConfig::defaultAccountId() const
+{
+    return m_defaultAccountId;
+}
+
+void AppConfig::saveSipAccounts(const QList<SipAccountEntry>& accounts,
+                                 const QString& defaultAccountId)
+{
+    m_sipAccounts = accounts;
+    m_defaultAccountId = defaultAccountId;
+    save();
+}
+
 // ─── 持久化 ──────────────────────────────────────────────────────────────────
 
 void AppConfig::save()
@@ -145,6 +165,20 @@ void AppConfig::save()
     obj["sipDisplayName"] = m_sipDisplayName;
     obj["sipPassword"] = m_sipPassword;
     obj["transport"]   = m_transport;
+
+    // 多账号列表
+    QJsonArray accArray;
+    for (const auto& a : m_sipAccounts) {
+        QJsonObject acc;
+        acc["server"] = a.server;
+        acc["username"] = a.username;
+        acc["password"] = a.password;
+        acc["transport"] = a.transport;
+        acc["displayName"] = a.displayName;
+        accArray.append(acc);
+    }
+    obj["sipAccounts"] = accArray;
+    obj["defaultAccountId"] = m_defaultAccountId;
 
     obj["autoAnswerEnabled"] = m_autoAnswerEnabled;
     obj["autoAnswerDelay"]   = m_autoAnswerDelay;
@@ -213,6 +247,34 @@ void AppConfig::load()
     m_sipDisplayName = obj["sipDisplayName"].toString();
     m_sipPassword = obj["sipPassword"].toString();
     m_transport   = obj["transport"].toString("TCP");
+
+    // 多账号列表；无 accounts 数组时把旧单账号字段迁移为首个账号
+    m_sipAccounts.clear();
+    const QJsonArray accArray = obj["sipAccounts"].toArray();
+    for (const auto& v : accArray) {
+        QJsonObject acc = v.toObject();
+        SipAccountEntry e;
+        e.server = acc["server"].toString();
+        e.username = acc["username"].toString();
+        e.password = acc["password"].toString();
+        e.transport = acc["transport"].toString("TCP");
+        e.displayName = acc["displayName"].toString();
+        if (!e.server.isEmpty() && !e.username.isEmpty()) {
+            m_sipAccounts.append(e);
+        }
+    }
+    m_defaultAccountId = obj["defaultAccountId"].toString();
+    if (m_sipAccounts.isEmpty() && !m_sipServer.isEmpty() && !m_sipUsername.isEmpty()) {
+        SipAccountEntry e;
+        e.server = m_sipServer;
+        e.username = m_sipUsername;
+        e.password = m_sipPassword;
+        e.transport = m_transport;
+        e.displayName = m_sipDisplayName;
+        m_sipAccounts.append(e);
+        m_defaultAccountId = e.username + "@" + e.server;
+        LOG_INFO("Migrated legacy single account to multi-account list");
+    }
 
     m_autoAnswerEnabled = obj["autoAnswerEnabled"].toBool(false);
     m_autoAnswerDelay   = obj["autoAnswerDelay"].toInt(3);

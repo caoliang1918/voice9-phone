@@ -23,6 +23,10 @@ bool SipAccount::configure(const QString& server,
 {
     m_server = server;
     m_username = username;
+    m_displayName = displayName.trimmed();
+    m_transport = transport;
+    m_password = password;
+    emit accountInfoChanged();
 
     // 解析 server 中的主机和端口（格式: host 或 host:port）
     QString host = server;
@@ -56,6 +60,9 @@ bool SipAccount::configure(const QString& server,
             accConfig.idUri = m_sipUri.toStdString();
         }
         emit sipUriChanged();
+        // sipUri 刚赋值，需要再触发一次账号信息变更：
+        // 开头那次 emit 时 m_sipUri 还是旧值，模型刷新读不到新 URI
+        emit accountInfoChanged();
 
         // 构建注册服务器 URI，同时确定要绑定的传输层
         QString transportSuffix;
@@ -168,7 +175,9 @@ void SipAccount::onIncomingCall(pjsua2::OnIncomingCallParam& prm)
         LOG_INFO("V9-CALL-ID: " + v9CallId);
     }
 
-    CallManager::instance().handleIncomingCall(prm.callId, v9CallId);
+    // 来电所属账号可能不是默认外呼账号，必须把 this 传下去，
+    // 否则 CallManager 会用默认账号包装 callId（账号不匹配导致应答/挂断异常）
+    CallManager::instance().handleIncomingCall(prm.callId, v9CallId, this);
 
     emit incomingCall(prm.callId, QString(), QString());
 }

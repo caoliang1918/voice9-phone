@@ -1,4 +1,5 @@
 #include "SipCall.h"
+#include "SipAccount.h"
 #include "CallManager.h"
 #include "config/AppConfig.h"
 #include "utils/Logger.h"
@@ -9,16 +10,17 @@
 #include <QDir>
 #include <QTime>
 
-// 根据号码构建完整 SIP URI（域名未配置时回退到服务器地址）
+// 根据号码构建完整 SIP URI。
+// 必须用发起通话的账号的 server/transport（多账号时各账号服务器可能不同），
+// 旧单账号配置字段仅作账号缺失时的兼容回退；
 // 必须携带端口和传输协议，否则 PJSIP 默认用 5060/UDP，与注册服务器不一致
-static QString buildSipUri(const QString& target)
+static QString buildSipUri(const QString& target, const SipAccount* acc)
 {
     if (target.startsWith("sip:") || target.startsWith("sips:")) {
         return target;
     }
-    AppConfig& cfg = AppConfig::instance();
-    QString server = cfg.sipServer();  // 如 "81.71.143.162:7480"
-    QString transport = cfg.transport(); // 如 "TCP"
+    QString server = acc ? acc->server() : AppConfig::instance().sipServer();
+    QString transport = acc ? acc->transport() : AppConfig::instance().transport();
 
     // 构建目标 URI，保留端口和 transport 参数
     QString uri = QString("sip:%1@%2").arg(target, server);
@@ -33,6 +35,7 @@ static QString buildSipUri(const QString& target)
 SipCall::SipCall(pjsua2::Account& acc, int callId)
     : QObject()
     , pjsua2::Call(acc, callId)
+    , m_sipAccount(static_cast<SipAccount*>(&acc))
 {
 }
 
@@ -65,8 +68,8 @@ bool SipCall::makeCall(const QString& destination, bool videoEnabled)
             disableVideoCodecs();
         }
 
-        // 构建目标 SIP URI
-        QString targetUri = buildSipUri(destination);
+        // 构建目标 SIP URI（用本通话所属账号的服务器）
+        QString targetUri = buildSipUri(destination, m_sipAccount);
 
         pjsua2::Call::makeCall(targetUri.toStdString(), prm);
         setCallState(CallState::Calling);
@@ -181,8 +184,8 @@ void SipCall::deflectCall(const QString& target)
     try {
         pjsua2::CallOpParam prm;
 
-        // 构建忙转目标 URI
-        QString targetUri = buildSipUri(target);
+        // 构建忙转目标 URI（用本通话所属账号的服务器）
+        QString targetUri = buildSipUri(target, m_sipAccount);
 
         // 先发 REFER 把通话重定向到目标，随后本端立即挂断
         this->xfer(targetUri.toStdString(), prm);

@@ -6,6 +6,7 @@
 
 #include "sip/SipEndpoint.h"
 #include "sip/SipAccount.h"
+#include "sip/AccountManager.h"
 #include "sip/CallManager.h"
 #include "media/AudioDeviceManager.h"
 #include "media/VideoDeviceManager.h"
@@ -24,7 +25,7 @@ class Application : public QObject
 {
     Q_OBJECT
 
-    Q_PROPERTY(SipAccount*   account          READ account          CONSTANT)
+    Q_PROPERTY(SipAccount*   account          READ account          NOTIFY sipRegisteredChanged)
     Q_PROPERTY(AppConfig*    config           READ config           CONSTANT)
     Q_PROPERTY(bool          sipRegistered    READ sipRegistered    NOTIFY sipRegisteredChanged)
     Q_PROPERTY(int           sipRegState      READ sipRegState      NOTIFY sipRegisteredChanged)
@@ -47,16 +48,16 @@ public:
     void registerQmlTypes(QQmlApplicationEngine& engine);
 
     /**
-     * @brief 启动 SIP 注册（使用当前配置）
+     * @brief 重新注册当前配置的 SIP 账号（兼容旧接口：默认账号）
      */
     Q_INVOKABLE void registerSipAccount();
 
     /**
-     * @brief 注销 SIP 账户
+     * @brief 注销 SIP 账户（兼容旧接口：默认账号）
      */
     Q_INVOKABLE void unregisterSipAccount();
 
-    SipAccount* account() const { return m_account.get(); }
+    SipAccount* account() const;
     AppConfig* config() { return &AppConfig::instance(); }
     bool sipRegistered() const;
     int sipRegState() const;
@@ -69,7 +70,6 @@ signals:
 private:
     void setupConnections();
 
-    std::unique_ptr<SipAccount> m_account;
     std::unique_ptr<ApiServer> m_apiServer;
     bool m_initialized = false;
 };

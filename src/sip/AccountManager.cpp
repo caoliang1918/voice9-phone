@@ -1,0 +1,259 @@
+#include "AccountManager.h"
+#include "SipEndpoint.h"
+#include "config/AppConfig.h"
+#include "utils/Logger.h"
+
+AccountManager& AccountManager::instance()
+{
+    static AccountManager inst;
+    return inst;
+}
+
+AccountManager::AccountManager(QObject* parent)
+    : QAbstractListModel(parent)
+{
+}
+
+// ─── 模型接口 ─────────────────────────────────────────────────────────────────
+
+int AccountManager::rowCount(const QModelIndex& parent) const
+{
+    return parent.isValid() ? 0 : m_accounts.size();
+}
+
+QVariant AccountManager::data(const QModelIndex& index, int role) const
+{
+    if (index.row() < 0 || index.row() >= m_accounts.size()) {
+        return {};
+    }
+    SipAccount* acc = m_accounts.at(index.row());
+    switch (role) {
+    case AccountIdRole:     return acc->accountId();
+    case UsernameRole:      return acc->username();
+    case DisplayNameRole:   return acc->displayName();
+    case ServerRole:        return acc->server();
+    case TransportRole:     return acc->transport();
+    case RegStateRole:      return static_cast<int>(acc->regState());
+    case RegStateTextRole:  return acc->regStateText();
+    case IsDefaultRole:     return acc->accountId() == m_defaultAccountId;
+    case SipUriRole:        return acc->sipUri();
+    }
+    return {};
+}
+
+QHash<int, QByteArray> AccountManager::roleNames() const
+{
+    QHash<int, QByteArray> roles;
+    roles[AccountIdRole]    = "accountId";
+    roles[UsernameRole]     = "username";
+    roles[DisplayNameRole]  = "displayName";
+    roles[ServerRole]       = "server";
+    roles[TransportRole]    = "transport";
+    roles[RegStateRole]     = "regState";
+    roles[RegStateTextRole] = "regStateText";
+    roles[IsDefaultRole]    = "isDefault";
+    roles[SipUriRole]       = "sipUri";
+    return roles;
+}
+
+bool AccountManager::anyRegistered() const
+{
+    for (const auto* acc : m_accounts) {
+        if (acc->regState() == SipAccount::RegState::Registered) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int AccountManager::defaultAccountRegState() const
+{
+    const SipAccount* def = defaultAccount();
+    return def ? static_cast<int>(def->regState())
+               : static_cast<int>(SipAccount::RegState::Unregistered);
+}
+
+SipAccount* AccountManager::defaultAccount() const
+{
+    if (!m_defaultAccountId.isEmpty()) {
+        if (SipAccount* acc = findAccount(m_defaultAccountId)) {
+            return acc;
+        }
+    }
+    return m_accounts.isEmpty() ? nullptr : m_accounts.first();
+}
+
+SipAccount* AccountManager::findAccount(const QString& accountId) const
+{
+    for (SipAccount* acc : m_accounts) {
+        if (acc->accountId() == accountId) {
+            return acc;
+        }
+    }
+    return nullptr;
+}
+
+// ─── 账号操作 ─────────────────────────────────────────────────────────────────
+
+QString AccountManager::addAccount(const QString& server,
+                                   const QString& username,
+                                   const QString& password,
+                                   const QString& transport,
+                                   const QString& displayName)
+{
+    QString srv = server.trimmed();
+    QString usr = username.trimmed();
+    if (srv.isEmpty() || usr.isEmpty() || password.isEmpty()) {
+        LOG_WARNING("Add account: server/username/password must not be empty");
+        return QString();
+    }
+
+    QString id = usr + "@" + srv;
+    SipAccount* acc = findAccount(id);
+    const int row = acc ? m_accounts.indexOf(acc) : m_accounts.size();
+    const bool isNew = !acc;
+
+    if (!acc) {
+        beginInsertRows(QModelIndex(), row, row);
+        acc = new SipAccount(this);
+        connect(acc, &SipAccount::regStateChanged, this, [this, acc]() {
+            // regState 角色变化：刷新该行 + 汇总属性
+            int r = m_accounts.indexOf(acc);
+            if (r >= 0) {
+                emit dataChanged(index(r), index(r), {RegStateRole, RegStateTextRole});
+            }
+            emit anyRegStateChanged();
+            emit accountRegStateChanged();
+            emit defaultAccountRegStateChanged();
+        });
+        // 账号信息在 endInsertRows 之后才由 configure() 填充，delegate 创建时
+        // 读到的是空值，必须靠这里刷新行数据，UI 才会显示出用户名/名称
+        connect(acc, &SipAccount::accountInfoChanged, this, [this, acc]() {
+            int r = m_accounts.indexOf(acc);
+            if (r >= 0) {
+                emit dataChanged(index(r), index(r),
+                                 {AccountIdRole, UsernameRole, DisplayNameRole,
+                                  ServerRole, TransportRole, SipUriRole, IsDefaultRole});
+            }
+        });
+        m_accounts.append(acc);
+        endInsertRows();
+    }
+
+    if (!acc->configure(srv, usr, password, transport, displayName)) {
+        LOG_ERROR("Add account failed (configure error): " + id);
+    }
+
+    // 首个账号自动设为默认；已有默认则保持不变
+    if (m_defaultAccountId.isEmpty()) {
+        setDefaultAccountId(id);
+    }
+    persist();
+    // countChanged 放在 configure 之后发：拨号盘下拉框的 model 绑定依赖 count，
+    // 若在插入时就发，QML 求值时账号字段还是空值且后续不会刷新
+    if (isNew) {
+        emit countChanged();
+    }
+    return id;
+}
+
+void AccountManager::removeAccount(const QString& accountId)
+{
+    int row = -1;
+    for (int i = 0; i < m_accounts.size(); ++i) {
+        if (m_accounts.at(i)->accountId() == accountId) {
+            row = i;
+            break;
+        }
+    }
+    if (row < 0) {
+        LOG_WARNING("Remove account: not found " + accountId);
+        return;
+    }
+
+    SipAccount* acc = m_accounts.at(row);
+    LOG_INFO("Removing SIP account: " + accountId);
+
+    beginRemoveRows(QModelIndex(), row, row);
+    m_accounts.removeAt(row);
+    endRemoveRows();
+
+    // 注销并销毁（SipAccount 析构会 unregister）
+    delete acc;
+
+    if (m_defaultAccountId == accountId) {
+        setDefaultAccountId(m_accounts.isEmpty() ? QString()
+                                                 : m_accounts.first()->accountId());
+    }
+    emit countChanged();
+    emit anyRegStateChanged();
+    emit accountRegStateChanged();
+    emit defaultAccountRegStateChanged();
+    persist();
+}
+
+void AccountManager::reRegister(const QString& accountId)
+{
+    SipAccount* acc = findAccount(accountId);
+    if (acc) {
+        acc->configure(acc->server(), acc->username(), acc->password(),
+                       acc->transport(), acc->displayName());
+    }
+}
+
+void AccountManager::unregisterAccount(const QString& accountId)
+{
+    SipAccount* acc = findAccount(accountId);
+    if (acc) {
+        acc->unregister();
+    }
+}
+
+void AccountManager::setDefaultAccountId(const QString& accountId)
+{
+    if (m_defaultAccountId == accountId) {
+        return;
+    }
+    m_defaultAccountId = accountId;
+    emit defaultAccountIdChanged();
+    emit defaultAccountRegStateChanged();
+    // isDefault 角色整体刷新
+    if (!m_accounts.isEmpty()) {
+        emit dataChanged(index(0), index(m_accounts.size() - 1), {IsDefaultRole});
+    }
+    LOG_INFO("Default outgoing account: " + (accountId.isEmpty() ? "(none)" : accountId));
+    persist();
+}
+
+// ─── 配置持久化 ───────────────────────────────────────────────────────────────
+
+void AccountManager::loadFromConfig()
+{
+    const auto accounts = AppConfig::instance().sipAccounts();
+    QString defaultId = AppConfig::instance().defaultAccountId();
+
+    for (const auto& a : accounts) {
+        addAccount(a.server, a.username, a.password, a.transport, a.displayName);
+    }
+
+    // 配置中的默认账号若在列表中则采用，否则 addAccount 已把首个设为默认
+    if (!defaultId.isEmpty() && findAccount(defaultId)) {
+        setDefaultAccountId(defaultId);
+    }
+}
+
+void AccountManager::persist() const
+{
+    QList<AppConfig::SipAccountEntry> entries;
+    entries.reserve(m_accounts.size());
+    for (const SipAccount* acc : m_accounts) {
+        AppConfig::SipAccountEntry e;
+        e.server = acc->server();
+        e.username = acc->username();
+        e.password = acc->password();
+        e.transport = acc->transport();
+        e.displayName = acc->displayName();
+        entries.append(e);
+    }
+    AppConfig::instance().saveSipAccounts(entries, m_defaultAccountId);
+}
