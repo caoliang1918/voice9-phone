@@ -52,23 +52,53 @@ call :log_info "Building Voice9Phone..."
 
 cd /d "%SCRIPT_DIR%"
 
+set BUILD_LOG=%BUILD_DIR%\build.log
+
 REM Clean and create build directory
 if exist "%BUILD_DIR%" rmdir /s /q "%BUILD_DIR%"
 mkdir "%BUILD_DIR%"
 cd "%BUILD_DIR%"
 
+REM Qt prefix: prefer QTDIR env var, otherwise try to locate windeployqt's Qt
+if not defined QTDIR (
+    for /f "delims=" %%i in ('where windeployqt 2^>nul') do (
+        set QTDIR=%%~dpi..
+        goto :qt_found
+    )
+)
+:qt_found
+if not defined QTDIR (
+    call :log_error "QTDIR is not set and Qt was not found in PATH."
+    call :log_error "Example: set QTDIR=C:\Qt\6.8.3\msvc2022_64"
+    exit /b 1
+)
+call :log_info "Using Qt from %QTDIR%"
+
 REM CMake configuration
-cmake .. -G "Visual Studio 17 2022" -A x64 -DPJSIP_ROOT=C:\pjsip >nul 2>&1
+cmake .. -G "Visual Studio 17 2022" -A x64 -DPJSIP_ROOT=C:\pjsip -DCMAKE_PREFIX_PATH="%QTDIR%" > "%BUILD_LOG%" 2>&1
 if errorlevel 1 (
-    call :log_error "CMake configuration failed"
+    call :log_error "CMake configuration failed. Last 30 lines of %BUILD_LOG%:"
+    powershell -NoProfile -Command "Get-Content '%BUILD_LOG%' -Tail 30"
     exit /b 1
 )
 
 REM Build
-cmake --build . --config Release -j%NUMBER_OF_PROCESSORS% >nul 2>&1
+cmake --build . --config Release --parallel > "%BUILD_LOG%" 2>&1
 if errorlevel 1 (
-    call :log_error "Build failed"
+    call :log_error "Build failed. Last 30 lines of %BUILD_LOG%:"
+    powershell -NoProfile -Command "Get-Content '%BUILD_LOG%' -Tail 30"
     exit /b 1
+)
+
+REM Deploy Qt runtime and PJSIP runtime DLLs next to the exe
+set DEPLOY_DIR=%BUILD_DIR%\Release
+call :log_info "Deploying Qt runtime (windeployqt)..."
+"%QTDIR%\bin\windeployqt.exe" --release --no-translations --qmldir "%SCRIPT_DIR%src\ui\qml" "%DEPLOY_DIR%\Voice9Phone.exe" >nul 2>&1
+if errorlevel 1 (
+    call :log_warn "windeployqt failed - Qt DLLs may be missing at runtime"
+)
+if exist "C:\pjsip\dll\*.dll" (
+    copy /y "C:\pjsip\dll\*.dll" "%DEPLOY_DIR%\" >nul
 )
 
 call :log_info "Build completed successfully"

@@ -54,7 +54,8 @@ if(PkgConfig_FOUND)
         string(REPLACE "-framework " "-Wl,-framework," PJPROJECT_STATIC_LIBS "${PJPROJECT_STATIC_LIBS}")
         separate_arguments(_pj_static_flags UNIX_COMMAND "${PJPROJECT_STATIC_LIBS}")
         # pc 文件未列全 FFmpeg 组件，补齐视频编解码需要的库
-        list(APPEND _pj_static_flags -L/opt/homebrew/lib -lavcodec -lavformat -lswresample)
+        # （x86_64 的 ffmpeg@5 与 PJSIP 编译头版本匹配，在 /usr/local/opt/ffmpeg@5/lib）
+        list(APPEND _pj_static_flags -L/usr/local/opt/ffmpeg@5/lib -lavcodec -lavformat -lswresample)
     endif()
 endif()
 
@@ -66,6 +67,36 @@ find_library(PJMEDIA_LIB  pjmedia PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
 find_library(PJNATH_LIB   pjnath  PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
 find_library(PJLIB_UTIL_LIB pjlib-util PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
 find_library(PJLIB_LIB    pj      PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+
+# Windows 需要完整的 PJSIP 模块库（MSVC 静态库，由 build_pjsip_windows.bat
+# 统一收集到 ${PJSIP_ROOT}/lib，库名不带架构后缀）
+if(WIN32)
+    find_library(PJSIP_UA_LIB          pjsip-ua         PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJSIP_SIMPLE_LIB      pjsip-simple     PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJMEDIA_CODEC_LIB     pjmedia-codec    PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJMEDIA_VIDEODEV_LIB  pjmedia-videodev PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJMEDIA_AUDIODEV_LIB  pjmedia-audiodev PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJSRTP_LIB            srtp             PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJRESAMPLE_LIB        resample         PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJGSM_LIB             gsmcodec         PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJILBC_LIB            ilbccodec        PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJG7221_LIB           g7221codec       PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJWEBRTC_LIB          webrtc           PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(PJYUV_LIB             yuv              PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+
+    # 第三方编解码库（PJSIP 编译时启用外部 opus/bcg729 与 FFmpeg H.264）
+    find_library(WIN_OPUS_LIB      NAMES opus libopus           PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(WIN_SPEEX_LIB     NAMES speex libspeex         PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(WIN_SPEEXDSP_LIB  NAMES speexdsp libspeexdsp   PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(WIN_BCG729_LIB    NAMES bcg729 libbcg729       PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(WIN_SSL_LIB       NAMES ssl libssl             PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(WIN_CRYPTO_LIB    NAMES crypto libcrypto       PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(WIN_AVCODEC_LIB       avcodec    PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(WIN_AVFORMAT_LIB      avformat   PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(WIN_AVUTIL_LIB        avutil     PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(WIN_SWSCALE_LIB       swscale    PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_library(WIN_SWRESAMPLE_LIB    swresample PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+endif()
 
 # macOS 需要链接系统框架
 if(APPLE)
@@ -141,6 +172,12 @@ qt_add_executable(Voice9Phone
     ${RESOURCES}
 )
 
+# Windows: GUI 子系统（不弹控制台窗口），需链接 Qt 提供的 WinMain 入口
+if(WIN32)
+    set_target_properties(Voice9Phone PROPERTIES WIN32_EXECUTABLE TRUE)
+    target_link_libraries(Voice9Phone PRIVATE Qt6::EntryPointPrivate)
+endif()
+
 # 应用 pkg-config --static 得到的完整链接参数（需在目标创建后）
 if(_pj_static_flags)
     target_link_options(Voice9Phone PRIVATE "${_pj_static_flags}")
@@ -177,6 +214,12 @@ if(PJPROJECT_FOUND)
     target_link_libraries(Voice9Phone PRIVATE PkgConfig::PJPROJECT)
     # bcg729 在 pkg-config 的 Libs.private 中，需要显式链接
     target_link_libraries(Voice9Phone PRIVATE bcg729)
+    # 项目内重编的 PJSIP 启用了 Opus 编解码器，但其 pkg-config 文件漏列 -lopus，
+    # 需显式补齐（x86_64 的 libopus.a 在 /usr/local/lib）
+    find_library(OPUS_LIB opus PATHS /usr/local/lib)
+    if(OPUS_LIB)
+        target_link_libraries(Voice9Phone PRIVATE ${OPUS_LIB})
+    endif()
 else()
     target_link_libraries(Voice9Phone PRIVATE
         ${PJSUA2_LIB}
@@ -187,6 +230,37 @@ else()
         ${PJLIB_UTIL_LIB}
         ${PJLIB_LIB}
     )
+    if(WIN32)
+        # Windows 无 pkg-config，补齐全部 PJSIP 模块库、第三方编解码库与系统库
+        target_link_libraries(Voice9Phone PRIVATE
+            ${PJSIP_UA_LIB}
+            ${PJSIP_SIMPLE_LIB}
+            ${PJMEDIA_CODEC_LIB}
+            ${PJMEDIA_VIDEODEV_LIB}
+            ${PJMEDIA_AUDIODEV_LIB}
+            ${PJSRTP_LIB}
+            ${PJRESAMPLE_LIB}
+            ${PJGSM_LIB}
+            ${PJILBC_LIB}
+            ${PJG7221_LIB}
+            ${PJWEBRTC_LIB}
+            ${PJYUV_LIB}
+            # 第三方编解码库（脚本收集到 C:/pjsip/lib 后即可找到）
+            ${WIN_OPUS_LIB}
+            ${WIN_SPEEX_LIB}
+            ${WIN_SPEEXDSP_LIB}
+            ${WIN_BCG729_LIB}
+            ${WIN_SSL_LIB}
+            ${WIN_CRYPTO_LIB}
+            ${WIN_AVCODEC_LIB}
+            ${WIN_AVFORMAT_LIB}
+            ${WIN_AVUTIL_LIB}
+            ${WIN_SWSCALE_LIB}
+            ${WIN_SWRESAMPLE_LIB}
+            # Windows 系统库（PJSIP 网络/音频/视频后端依赖）
+            ws2_32 winmm ole32 dsound uuid avrt dxguid strmiids
+        )
+    endif()
 endif()
 
 if(APPLE)

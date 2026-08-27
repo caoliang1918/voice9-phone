@@ -44,22 +44,32 @@ stop_app() {
 # 构建应用（增量编译；需要全量重建时先 ./run.sh clean）
 build_app() {
     log_info "Building Voice9Phone..."
-    
+
     cd "$SCRIPT_DIR"
-    
+
     mkdir -p "$BUILD_DIR"
     cd "$BUILD_DIR"
-    
+
+    BUILD_LOG="$BUILD_DIR/build.log"
+
     # CMake 配置：PJSIP 使用项目内重编的安装目录（含认证预发宏与外部 speex），
     # 首次配置后走 CMake 缓存，增量编译不会重新配置；
     # 不指定 CMAKE_OSX_ARCHITECTURES，按本机架构编译（与 PJSIP 静态库保持一致）
-    cmake .. \
+    if ! cmake .. \
         -DPJSIP_ROOT="$SCRIPT_DIR/third_party/pjsip/install" \
-        > /dev/null 2>&1
-    
-    # 编译
-    cmake --build . -j$(sysctl -n hw.ncpu) > /dev/null 2>&1
-    
+        > "$BUILD_LOG" 2>&1; then
+        log_error "CMake configure failed. Last 30 lines of $BUILD_LOG:"
+        tail -30 "$BUILD_LOG"
+        exit 1
+    fi
+
+    # 编译（输出写入日志，失败时显示尾部便于定位问题）
+    if ! cmake --build . -j$(sysctl -n hw.ncpu) >> "$BUILD_LOG" 2>&1; then
+        log_error "Build failed. Last 30 lines of $BUILD_LOG:"
+        tail -30 "$BUILD_LOG"
+        exit 1
+    fi
+
     log_info "Build completed successfully"
 }
 
