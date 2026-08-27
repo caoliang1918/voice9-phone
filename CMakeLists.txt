@@ -131,6 +131,7 @@ set(SOURCES
     src/sip/SipAccount.cpp
     src/sip/SipCall.cpp
     src/sip/CallManager.cpp
+    src/sip/AccountManager.cpp
     src/media/AudioDeviceManager.cpp
     src/media/VideoDeviceManager.cpp
     src/media/MediaController.cpp
@@ -148,6 +149,7 @@ set(HEADERS
     src/sip/SipAccount.h
     src/sip/SipCall.h
     src/sip/CallManager.h
+    src/sip/AccountManager.h
     src/media/AudioDeviceManager.h
     src/media/VideoDeviceManager.h
     src/media/MediaController.h
@@ -172,6 +174,7 @@ set(QML_FILES
     src/ui/qml/components/NavButton.qml
     src/ui/qml/components/CallActionButton.qml
     src/ui/qml/components/IncomingCallPopup.qml
+    src/ui/qml/components/AudioLevelBar.qml
 )
 
 set(RESOURCES
@@ -310,11 +313,17 @@ if(APPLE)
     set_target_properties(Voice9Phone PROPERTIES
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
+        MACOSX_BUNDLE_ICON_FILE AppIcon.icns
         MACOSX_BUNDLE_BUNDLE_NAME "Voice9 Phone"
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
         MACOSX_BUNDLE_IDENTIFIER com.voice9.phone
     )
+
+    # 应用图标：拷贝到 bundle 的 Resources 目录（配合 MACOSX_BUNDLE_ICON_FILE）
+    set_source_files_properties(resources/icons/AppIcon.icns PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(Voice9Phone PRIVATE resources/icons/AppIcon.icns)
 
     # 构建后自动签名（保持签名身份一致，避免 macOS 重复弹出权限请求）
     add_custom_command(TARGET Voice9Phone POST_BUILD
