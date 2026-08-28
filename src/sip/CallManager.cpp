@@ -313,6 +313,16 @@ void CallManager::muteAudio(bool mute)
     emit callStateChanged();
 }
 
+void CallManager::muteSpeaker(bool mute)
+{
+    if (!m_activeCall) {
+        return;
+    }
+
+    m_activeCall->muteSpeaker(mute);
+    emit callStateChanged();
+}
+
 void CallManager::muteVideo(bool mute)
 {
     if (!m_activeCall) {

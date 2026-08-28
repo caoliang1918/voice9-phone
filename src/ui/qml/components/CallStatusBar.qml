@@ -97,6 +97,16 @@ Rectangle {
                 Menu {
                     id: accountMenu
                     y: parent.height
+                    // 宽度按最长账号名估算（Material 隐式宽度偏宽），紧凑贴合内容
+                    width: {
+                        var w = 0
+                        for (var i = 0; i < accountManager.count; ++i) {
+                            w = Math.max(w, accountSwitcher.displayNameAt(i).length)
+                        }
+                        return Math.min(128, Math.max(90, w * 10 + 40))
+                    }
+                    topPadding: 2
+                    bottomPadding: 2
 
                     // 重建菜单项：账号数或默认账号变化时刷新
                     Instantiator {
@@ -106,6 +116,12 @@ Rectangle {
                         delegate: MenuItem {
                             text: accountSwitcher.displayNameAt(index)
                             font.pixelSize: 13
+                            // 显式压低行高：Material 隐式高度不完全由 padding 决定
+                            implicitHeight: 34
+                            topPadding: 0
+                            bottomPadding: 0
+                            leftPadding: 12
+                            rightPadding: 12
                             onClicked: {
                                 var id = accountSwitcher.accountIdAt(index)
                                 if (id !== "") {

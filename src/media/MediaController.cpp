@@ -24,6 +24,15 @@ void MediaController::setAudioMuted(bool muted)
     }
 }
 
+void MediaController::setSpeakerMuted(bool muted)
+{
+    if (m_speakerMuted != muted) {
+        m_speakerMuted = muted;
+        CallManager::instance().muteSpeaker(muted);
+        emit speakerMutedChanged();
+    }
+}
+
 void MediaController::setVideoMuted(bool muted)
 {
     if (m_videoMuted != muted) {
@@ -49,6 +58,11 @@ void MediaController::setOnHold(bool hold)
 void MediaController::toggleAudioMute()
 {
     setAudioMuted(!m_audioMuted);
+}
+
+void MediaController::toggleSpeakerMute()
+{
+    setSpeakerMuted(!m_speakerMuted);
 }
 
 void MediaController::toggleVideoMute()

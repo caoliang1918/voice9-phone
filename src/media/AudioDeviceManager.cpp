@@ -4,6 +4,8 @@
 
 #include <pjsua-lib/pjsua.h>
 
+#include <vector>
+
 AudioDeviceManager::AudioDeviceManager(QObject* parent)
     : QObject(parent)
 {
@@ -177,25 +179,40 @@ void AudioDeviceManager::updateLevels()
 
         // 注意：getCaptureDev()/getPlaybackDev() 返回的是声音设备索引（默认设备为 -1/-2），
         // 不是会议桥端口；会议桥端口要从 XxxDevMedia().getPortId() 拿。
-        // pjsua_conf_get_signal_level 对无效端口是 PJ_ASSERT 断言（直接 abort，
-        // C 函数无法被 C++ 捕获），必须先校验端口号在有效范围内再调用；
+        // pjsua_conf_get_signal_level 对无效端口是 C 断言（直接 abort，无法被 C++ 捕获），
+        // 且有两层校验：槽位号 < max_ports，以及槽位实际已连接（非 INVALID_SLOT）。
+        // 声卡预热/设备切换的瞬态会出现“槽位号在范围内但未连接”的半开状态，
+        // 仅靠范围校验防不住（实际崩溃过：启动后 1 秒内 abort），
+        // 必须先枚举出会议桥上真实存在的端口再查询；
         // 声卡未激活时 getCaptureDevMedia() 会抛异常，由下方 catch 兑底归零。
         // 另：mainThreadOnly 模式下 PJSIP 调用只能在主线程（本定时器即主线程），安全。
         unsigned maxPorts = pjsua_conf_get_max_ports();
         if (pjsua_get_state() >= PJSUA_STATE_RUNNING && pjsua_snd_is_active()) {
+            std::vector<pjsua_conf_port_id> confPorts(maxPorts);
+            unsigned confCount = maxPorts;
+            pjsua_enum_conf_ports(confPorts.data(), &confCount);
+            auto portValid = [&confPorts, confCount](int slot) {
+                for (unsigned i = 0; i < confCount; ++i) {
+                    if (confPorts[i] == slot) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+
             // 会议桥信号电平（0-255）。方向定义（pjmedia 文档）：
             //   tx_level = bridge → port：送到端口的声音（声卡端口即送往扬声器的混音）
             //   rx_level = port → bridge：端口送入桥的声音（声卡端口即麦克风输入）
             pj_uint32_t capTx = 0, capRx = 0;
             int capSlot = adm.getCaptureDevMedia().getPortId();
-            if (capSlot >= 0 && (unsigned)capSlot < maxPorts) {
+            if (capSlot >= 0 && portValid(capSlot)) {
                 pjsua_conf_get_signal_level(capSlot, &capTx, &capRx);
                 captureLevel = qBound(0, int(capRx * 100 / 255), 100);
             }
 
             pj_uint32_t pbTx = 0, pbRx = 0;
             int pbSlot = adm.getPlaybackDevMedia().getPortId();
-            if (pbSlot >= 0 && (unsigned)pbSlot < maxPorts) {
+            if (pbSlot >= 0 && portValid(pbSlot)) {
                 pjsua_conf_get_signal_level(pbSlot, &pbTx, &pbRx);
                 playbackLevel = qBound(0, int(pbTx * 100 / 255), 100);
             }

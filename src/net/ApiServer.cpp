@@ -176,6 +176,29 @@ void ApiServer::handleRegister(QTcpSocket* socket, const QByteArray& body)
         return;
     }
 
+    // 字段长度校验（与设置页输入框上限一致）：超长直接拒绝，避免 UI 显示被撑爆
+    if (server.length() > 32) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = QString("Field 'domian' too long: %1 chars (max 32)").arg(server.length());
+        sendJson(socket, 400, "Bad Request", err);
+        return;
+    }
+    if (username.length() > 18) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = QString("Field 'username' too long: %1 chars (max 18)").arg(username.length());
+        sendJson(socket, 400, "Bad Request", err);
+        return;
+    }
+    if (displayName.length() > 18) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = QString("Field 'display_name' too long: %1 chars (max 18)").arg(displayName.length());
+        sendJson(socket, 400, "Bad Request", err);
+        return;
+    }
+
     // 多账号：走 AccountManager 新增/更新账号（同 username@server 覆盖重配）
     QString transport = obj.value("transport").toString().trimmed();
     if (transport.isEmpty()) {

@@ -64,7 +64,7 @@ ApplicationWindow {
                 NavButton {
                     id: navDialer
                     iconText: "\u260E"  // 电话图标
-                    label: "拨号"
+                    label: "Dialer"
                     checked: true
                     Layout.fillWidth: true
                     onClicked: {
@@ -77,7 +77,7 @@ ApplicationWindow {
                 NavButton {
                     id: navContacts
                     iconText: "\u2630"  // 联系人
-                    label: "联系人"
+                    label: "Contacts"
                     Layout.fillWidth: true
                     onClicked: {
                         stackView.currentIndex = 1
@@ -89,7 +89,7 @@ ApplicationWindow {
                 NavButton {
                     id: navHistory
                     iconText: "\u23F0"  // 历史记录
-                    label: "记录"
+                    label: "History"
                     Layout.fillWidth: true
                     onClicked: {
                         stackView.currentIndex = 2
@@ -104,7 +104,7 @@ ApplicationWindow {
                 NavButton {
                     id: navSettings
                     iconText: "\u2699"  // 设置
-                    label: "设置"
+                    label: "Settings"
                     Layout.fillWidth: true
                     onClicked: {
                         stackView.currentIndex = 3

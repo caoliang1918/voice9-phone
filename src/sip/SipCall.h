@@ -89,9 +89,14 @@ public:
     void resumeCall();
 
     /**
-     * @brief 静音/取消静音音频
+     * @brief 静音/取消静音音频（麦克风：归零发送电平，对端听不到本端）
      */
     void muteAudio(bool mute);
+
+    /**
+     * @brief 静音/取消静音对端声音（扬声器：归零接收电平，本端听不到对端）
+     */
+    void muteSpeaker(bool mute);
 
     /**
      * @brief 静音/取消静音视频

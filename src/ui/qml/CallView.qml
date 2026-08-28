@@ -425,15 +425,15 @@ Rectangle {
 
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 34
+                    spacing: 18
 
                     // 麦克风组：电平柱紧贴按钮（组内间距远小于组间距）
                     Row {
-                        spacing: 10
+                        spacing: 3
 
-                        // 麦克风采集电平柱（实时波动，参考 Linphone）
+                        // 麦克风采集电平柱（实时波动，参考 Linphone；静音时归零）
                         AudioLevelBar {
-                            level: audioDeviceManager.captureLevel
+                            level: mediaController.audioMuted ? 0 : audioDeviceManager.captureLevel
                         }
 
                         // 麦克风
@@ -445,9 +445,7 @@ Rectangle {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 28
-                                color: mediaController.audioMuted ? "#E74C3C" : "#1FFFFFFF"
-                                border.width: 1
-                                border.color: "#22FFFFFF"
+                                color: mediaController.audioMuted ? "#E74C3C" : "#3A4A5A"
                             }
                             Canvas {
                                 anchors.centerIn: parent
@@ -471,12 +469,16 @@ Rectangle {
                                     ctx.beginPath()
                                     ctx.moveTo(12, 18); ctx.lineTo(12, 22)
                                     ctx.stroke()
-                                    if (mediaController.audioMuted) {
-                                        ctx.beginPath()
-                                        ctx.moveTo(3, 3); ctx.lineTo(21, 21)
-                                        ctx.stroke()
-                                    }
                                 }
+                            }
+                            // 静音斜线用覆盖层实现：状态切换即时刷新（Canvas 不监听外部属性）
+                            Rectangle {
+                                visible: mediaController.audioMuted
+                                anchors.centerIn: parent
+                                width: 28
+                                height: 2
+                                rotation: 45
+                                color: "#FFFFFF"
                             }
                             MouseArea {
                                 anchors.fill: parent
@@ -484,25 +486,19 @@ Rectangle {
                                 onClicked: mediaController.toggleAudioMute()
                             }
                         }
-                        Label {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: "Mute"
-                            font.pixelSize: 11
-                            color: mediaController.audioMuted ? "#E74C3C" : "#A8B1BA"
-                        }
                     }
                     } // 麦克风组结束
 
                     // 扬声器组：电平柱紧贴按钮
                     Row {
-                        spacing: 10
+                        spacing: 3
 
-                        // 扬声器播放电平柱（实时波动，参考 Linphone）
+                        // 扬声器播放电平柱（实时波动，参考 Linphone；静音时归零）
                         AudioLevelBar {
-                            level: audioDeviceManager.playbackLevel
+                            level: mediaController.speakerMuted ? 0 : audioDeviceManager.playbackLevel
                         }
 
-                        // 扬声器
+                        // 扬声器（点击静音对端声音：本端听不到对方，对方仍能听到本端）
                         Column {
                         spacing: 8
                         Item {
@@ -511,9 +507,7 @@ Rectangle {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 28
-                                color: "#1FFFFFFF"
-                                border.width: 1
-                                border.color: "#22FFFFFF"
+                                color: mediaController.speakerMuted ? "#E74C3C" : "#3A4A5A"
                             }
                             Canvas {
                                 anchors.centerIn: parent
@@ -537,22 +531,20 @@ Rectangle {
                                     ctx.stroke()
                                 }
                             }
+                            // 静音斜线用覆盖层实现：状态切换即时刷新
+                            Rectangle {
+                                visible: mediaController.speakerMuted
+                                anchors.centerIn: parent
+                                width: 28
+                                height: 2
+                                rotation: 45
+                                color: "#FFFFFF"
+                            }
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: speakerMenu.open()
+                                onClicked: mediaController.toggleSpeakerMute()
                             }
-                            Menu {
-                                id: speakerMenu
-                                MenuItem { text: "Speaker" }
-                                MenuItem { text: "Earpiece" }
-                            }
-                        }
-                        Label {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: "Speaker"
-                            font.pixelSize: 11
-                            color: "#A8B1BA"
                         }
                     }
                     } // 扬声器组结束
@@ -566,9 +558,7 @@ Rectangle {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 28
-                                color: mediaController.videoMuted ? "#E74C3C" : "#1FFFFFFF"
-                                border.width: 1
-                                border.color: "#22FFFFFF"
+                                color: mediaController.videoMuted ? "#E74C3C" : "#3A4A5A"
                             }
                             Canvas {
                                 anchors.centerIn: parent
@@ -589,24 +579,22 @@ Rectangle {
                                     ctx.lineTo(21, 18); ctx.lineTo(16, 15)
                                     ctx.closePath()
                                     ctx.stroke()
-                                    if (mediaController.videoMuted) {
-                                        ctx.beginPath()
-                                        ctx.moveTo(4, 4); ctx.lineTo(20, 20)
-                                        ctx.stroke()
-                                    }
                                 }
+                            }
+                            // 关闭斜线用覆盖层实现：状态切换即时刷新
+                            Rectangle {
+                                visible: mediaController.videoMuted
+                                anchors.centerIn: parent
+                                width: 28
+                                height: 2
+                                rotation: 45
+                                color: "#FFFFFF"
                             }
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: mediaController.toggleVideoMute()
                             }
-                        }
-                        Label {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: "Video"
-                            font.pixelSize: 11
-                            color: mediaController.videoMuted ? "#E74C3C" : "#A8B1BA"
                         }
                     }
 
@@ -619,9 +607,7 @@ Rectangle {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 28
-                                color: mediaController.onHold ? "#F39C12" : "#1FFFFFFF"
-                                border.width: 1
-                                border.color: "#22FFFFFF"
+                                color: mediaController.onHold ? "#F39C12" : "#A0AEC0"
                             }
                             Canvas {
                                 anchors.centerIn: parent
@@ -641,40 +627,22 @@ Rectangle {
                                 onClicked: mediaController.toggleHold()
                             }
                         }
-                        Label {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: "Hold"
-                            font.pixelSize: 11
-                            color: mediaController.onHold ? "#F39C12" : "#A8B1BA"
-                        }
                     }
-                }
 
-                // 挂断
-                Column {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 8
+                    // 挂断（Linphone 样式：红色圆形，与其它按钮同行）
                     Item {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: 64
-                        height: 64
+                        width: 56
+                        height: 56
                         Rectangle {
                             anchors.fill: parent
-                            radius: 32
+                            radius: 28
                             color: "#E74C3C"
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: parent.radius
-                                color: "#00000000"
-                                border.width: 2
-                                border.color: "#33FFFFFF"
-                            }
                         }
                         Image {
                             anchors.centerIn: parent
                             source: "qrc:/icons/icon_hangup.png"
-                            width: 32
-                            height: 32
+                            width: 28
+                            height: 28
                             fillMode: Image.PreserveAspectFit
                         }
                         MouseArea {
@@ -682,12 +650,6 @@ Rectangle {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: callManager.hangupCall()
                         }
-                    }
-                    Label {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Hang up"
-                        font.pixelSize: 11
-                        color: "#CFD6DC"
                     }
                 }
             }
@@ -832,7 +794,7 @@ Rectangle {
             spacing: 8
 
             Label {
-                text: "语音"
+                text: "Audio"
                 color: "#FFFFFF"
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
@@ -842,14 +804,14 @@ Rectangle {
 
             Repeater {
                 model: [
-                    { label: "编码解码器", key: "codec",   unit: "" },
-                    { label: "上传带宽",   key: "txBitrate", unit: " kbits/s" },
-                    { label: "下载带宽",   key: "rxBitrate", unit: " kbits/s" },
-                    { label: "ICE 状态",   key: "iceState",  unit: "" },
-                    { label: "IP 系列",     key: "ipVersion", unit: "" },
-                    { label: "发送者丢包率", key: "txLoss",  unit: " %" },
-                    { label: "接收者丢包率", key: "rxLoss",  unit: " %" },
-                    { label: "抖动缓冲器",  key: "jitter",   unit: " ms" }
+                    { label: "Codec", key: "codec",   unit: "" },
+                    { label: "Upload",   key: "txBitrate", unit: " kbits/s" },
+                    { label: "Download",   key: "rxBitrate", unit: " kbits/s" },
+                    { label: "ICE",   key: "iceState",  unit: "" },
+                    { label: "IP version",     key: "ipVersion", unit: "" },
+                    { label: "Sender loss", key: "txLoss",  unit: " %" },
+                    { label: "Receiver loss", key: "rxLoss",  unit: " %" },
+                    { label: "Jitter buffer",  key: "jitter",   unit: " ms" }
                 ]
 
                 Row {

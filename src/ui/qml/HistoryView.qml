@@ -17,7 +17,7 @@ Item {
             spacing: 12
 
             Label {
-                text: "通话记录"
+                text: "Call History"
                 font.pixelSize: 24
                 font.bold: true
             }
@@ -25,7 +25,7 @@ Item {
             Item { Layout.fillWidth: true }
 
             Button {
-                text: "清空"
+                text: "Clear"
                 flat: true
                 visible: historyList.count > 0
                 onClicked: callHistoryModel.clear()
@@ -127,7 +127,7 @@ Item {
             // 空状态
             Label {
                 anchors.centerIn: parent
-                text: "暂无通话记录"
+                text: "No call history"
                 font.pixelSize: 16
                 color: "#95A5A6"
                 visible: historyList.count === 0

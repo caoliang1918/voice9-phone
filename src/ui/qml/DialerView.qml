@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtMultimedia
 import Voice9Phone
 
 Item {
@@ -9,6 +10,46 @@ Item {
 
     // 呼叫失败提示
     property string errorText: ""
+
+    // 拨号盘按键音：点数字键时播 DTMF 音（与通话中按键一致）；
+    // 手动键盘输入不走 NumberPad 的 digitPressed，自然不会响
+    Repeater {
+        id: dialTones
+        model: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#"]
+
+        // Qt 6 的 Repeater 代理必须是 Item 类型，SoundEffect 不是 Item，
+        // 需用 Item 包裹，否则代理创建失败、count=0 导致按键时异常
+        Item {
+            property string key: modelData
+
+            function play() {
+                effect.play()
+            }
+
+            SoundEffect {
+                id: effect
+                volume: 0.6
+            }
+
+            // source 不能在绑定中直接拼 key：绑定求值时 key 可能尚未初始化，
+            // 在完成构造后命令式设置更可靠
+            Component.onCompleted: {
+                var k = key
+                effect.source = "qrc:/sounds/dtmf/dtmf_" + (k === "*" ? "star"
+                                                 : (k === "#" ? "hash" : k)) + ".wav"
+            }
+        }
+    }
+
+    function playKeyTone(key) {
+        for (var i = 0; i < dialTones.count; i++) {
+            var item = dialTones.itemAt(i)
+            if (item.key === key) {
+                item.play()
+                break
+            }
+        }
+    }
 
     Connections {
         target: callManager
@@ -40,7 +81,7 @@ Item {
             font.letterSpacing: 1
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            placeholderText: "输入号码"
+            placeholderText: "Enter number"
             placeholderTextColor: "#C0C6CC"
             color: "#2C3E50"
             selectByMouse: true
@@ -70,6 +111,7 @@ Item {
             id: numberPad
             Layout.alignment: Qt.AlignHCenter
             onDigitPressed: function(digit) {
+                dialerView.playKeyTone(digit)
                 numberField.text += digit
             }
         }

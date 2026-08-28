@@ -70,6 +70,7 @@ public:
     Q_INVOKABLE void holdCall();
     Q_INVOKABLE void resumeCall();
     Q_INVOKABLE void muteAudio(bool mute);
+    Q_INVOKABLE void muteSpeaker(bool mute);
     Q_INVOKABLE void muteVideo(bool mute);
     Q_INVOKABLE void sendDtmf(const QString& digits);
 

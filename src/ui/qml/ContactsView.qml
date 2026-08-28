@@ -17,7 +17,7 @@ Item {
             spacing: 12
 
             Label {
-                text: "联系人"
+                text: "Contacts"
                 font.pixelSize: 24
                 font.bold: true
             }
@@ -37,7 +37,7 @@ Item {
         TextField {
             id: searchField
             Layout.fillWidth: true
-            placeholderText: "搜索联系人..."
+            placeholderText: "Search contacts..."
             selectByMouse: true
 
             background: Rectangle {
@@ -130,7 +130,7 @@ Item {
             // 空状态
             Label {
                 anchors.centerIn: parent
-                text: "暂无联系人"
+                text: "No contacts"
                 font.pixelSize: 16
                 color: "#95A5A6"
                 visible: contactsList.count === 0
@@ -141,7 +141,7 @@ Item {
     // 添加联系人对话框
     Dialog {
         id: addContactDialog
-        title: "添加联系人"
+        title: "Add Contact"
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
@@ -157,13 +157,13 @@ Item {
             TextField {
                 id: contactName
                 Layout.fillWidth: true
-                placeholderText: "姓名"
+                placeholderText: "Name"
             }
 
             TextField {
                 id: contactNumber
                 Layout.fillWidth: true
-                placeholderText: "号码"
+                placeholderText: "Number"
                 inputMethodHints: Qt.ImhDigitsOnly
             }
         }

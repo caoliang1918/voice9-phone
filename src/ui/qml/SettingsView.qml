@@ -34,59 +34,106 @@ Item {
 
             // ── SIP 账户设置 ─────────────────────────────────────────────
             GroupBox {
-                title: "SIP 账号（多账号同时在线）"
+                title: "SIP 账号"
                 Layout.fillWidth: true
 
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 12
 
-                    // 账号列表
+                    // 账号列表：绿点(在线状态) + 名称 + 服务器地址(transport:server) + 删除
                     Repeater {
                         model: accountManager
 
                         delegate: Rectangle {
                             Layout.fillWidth: true
-                            implicitHeight: 72
+                            implicitHeight: 48
                             radius: 8
                             color: "#F2F5F8"
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.margins: 10
-                                spacing: 12
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                spacing: 16
 
-                                // 账号信息 + 状态
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-
-                                    Label {
-                                        text: (displayName !== "" ? displayName + " — " : "") + username
-                                        font.bold: true
-                                        font.pixelSize: 14
-                                    }
-                                    Label {
-                                        text: sipUri + "  ·  " + transport
-                                        font.pixelSize: 11
-                                        color: "#78848D"
-                                    }
-                                    Label {
-                                        text: regStateText
-                                        font.pixelSize: 11
-                                        color: {
-                                            if (regState === regStateRegistered) return "#2ECC71"
-                                            if (regState === regStateFailed) return "#E74C3C"
-                                            return "#78848D"
-                                        }
+                                // 注册状态指示点：与状态栏左上角样式一致
+                                Rectangle {
+                                    width: 10
+                                    height: 10
+                                    radius: 5
+                                    color: {
+                                        if (regState === regStateRegistered) return "#2ECC71"
+                                        if (regState === regStateFailed) return "#E74C3C"
+                                        return "#95A5A6"
                                     }
                                 }
 
-                                // 重新注册（失败重试）
-                                Button {
-                                    text: "重注"
-                                    flat: true
-                                    onClicked: accountManager.reRegister(accountId)
+                                // 账号名：显示名优先，未配置则显示用户名；超长省略号截断，
+                                // 避免旧数据/超长账号把右侧注册开关和删除按钮挤出可视区
+                                Label {
+                                    Layout.maximumWidth: 160
+                                    text: displayName !== "" ? displayName : username
+                                    font.bold: true
+                                    font.pixelSize: 14
+                                    color: "#2C3E50"
+                                    elide: Text.ElideRight
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                // 服务器单独一列：sip:username@server(transport)，超长省略号截断
+                                Label {
+                                    Layout.maximumWidth: 280
+                                    Layout.rightMargin: 48
+                                    text: "sip:" + username + "@" + server
+                                          + "(" + transport.toLowerCase() + ")"
+                                    font.pixelSize: 12
+                                    color: "#78848D"
+                                    elide: Text.ElideRight
+                                }
+
+                                // 注册/取消注册开关：滑动式 Switch（iOS 风格）
+                                Switch {
+                                    id: regSwitch
+                                    text: "注册"
+                                    font.pixelSize: 12
+                                    // 注册中/已注册视为开启；取消注册或失败为关闭（可重试）
+                                    checked: regState === regStateRegistered
+                                             || regState === regStateRegistering
+                                    onClicked: {
+                                        if (checked) {
+                                            accountManager.reRegister(accountId)
+                                        } else {
+                                            accountManager.unregisterAccount(accountId)
+                                        }
+                                    }
+
+                                    // 定制滑动轨道与圆球，贴近 iOS 开关观感
+                                    indicator: Rectangle {
+                                        implicitWidth: 40
+                                        implicitHeight: 22
+                                        x: regSwitch.leftPadding
+                                        y: parent.height / 2 - height / 2
+                                        radius: 11
+                                        color: regSwitch.checked ? "#2ECC71" : "#E0E5E9"
+                                        border.color: regSwitch.checked ? "#2ECC71" : "#BDC3C7"
+
+                                        // 滑动圆球（含按压缩小动画）
+                                        Rectangle {
+                                            x: regSwitch.checked ? parent.width - width - 2 : 2
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 18
+                                            height: 18
+                                            radius: 9
+                                            color: "white"
+
+                                            Behavior on x { PropertyAnimation { duration: 150; easing.type: Easing.InOutQuad } }
+                                        }
+
+                                        Behavior on color { ColorAnimation { duration: 150 } }
+                                        Behavior on border.color { ColorAnimation { duration: 150 } }
+                                    }
                                 }
 
                                 // 删除账号（单个）
@@ -132,6 +179,7 @@ Item {
                                 id: newServer
                                 Layout.fillWidth: true
                                 placeholderText: "sip.example.com:5060"
+                                maximumLength: 32    // 域名/IP:端口，实际场景 32 足够
                             }
 
                             Label { text: "用户名:" }
@@ -139,6 +187,7 @@ Item {
                                 id: newUsername
                                 Layout.fillWidth: true
                                 placeholderText: "username"
+                                maximumLength: 18    // 分机号/用户名
                             }
 
                             Label { text: "密码:" }
@@ -154,6 +203,7 @@ Item {
                                 id: newDisplayName
                                 Layout.fillWidth: true
                                 placeholderText: "display name"
+                                maximumLength: 18    // 显示名过长会撑爆状态栏下拉/账号列表
                             }
 
                             Label { text: "传输协议:" }

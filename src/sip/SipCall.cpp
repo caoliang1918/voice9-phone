@@ -287,19 +287,22 @@ void SipCall::resumeCall()
 
 void SipCall::muteAudio(bool mute)
 {
+    // 禁麦：断开“麦克风声卡端口 → 通话端口”的桥内传输，对端收不到本端声音；
+    // “通话端口 → 扬声器”不受影响，本端正常听对端。
+    // 不用 adjustTx/RxLevel：其方向语义在通话端口上多次实测结果互相矛盾，
+    // start/stopTransmit 的源→汇语义无歧义（pjsua2 标准静音方式）。
     try {
         pjsua2::CallInfo ci = this->getInfo();
+        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+        pjsua2::AudioMedia capMed = adm.getCaptureDevMedia();
 
         for (const auto& media : ci.media) {
             if (media.type == PJMEDIA_TYPE_AUDIO && media.index >= 0) {
                 pjsua2::AudioMedia audMed = this->getAudioMedia(media.index);
-
                 if (mute) {
-                    audMed.adjustRxLevel(0);
-                    audMed.adjustTxLevel(0);
+                    capMed.stopTransmit(audMed);
                 } else {
-                    audMed.adjustRxLevel(1.0);
-                    audMed.adjustTxLevel(1.0);
+                    capMed.startTransmit(audMed);
                 }
             }
         }
@@ -309,6 +312,34 @@ void SipCall::muteAudio(bool mute)
 
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to mute audio: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::muteSpeaker(bool mute)
+{
+    // 静音对端声音：断开“通话端口 → 扬声器声卡端口”的桥内传输，本端听不到对端；
+    // “麦克风 → 通话端口”不受影响，对方仍能听到本端。
+    try {
+        pjsua2::CallInfo ci = this->getInfo();
+        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+        pjsua2::AudioMedia playMed = adm.getPlaybackDevMedia();
+
+        for (const auto& media : ci.media) {
+            if (media.type == PJMEDIA_TYPE_AUDIO && media.index >= 0) {
+                pjsua2::AudioMedia audMed = this->getAudioMedia(media.index);
+                if (mute) {
+                    audMed.stopTransmit(playMed);
+                } else {
+                    audMed.startTransmit(playMed);
+                }
+            }
+        }
+
+        LOG_INFO(mute ? "Speaker muted (remote audio blocked)"
+                      : "Speaker unmuted (remote audio restored)");
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to mute speaker: " + QString::fromStdString(err.reason));
     }
 }
 
