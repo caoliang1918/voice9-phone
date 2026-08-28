@@ -12,10 +12,12 @@
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 PJSIP_VERSION="2.14.1"
 PJSIP_URL="https://github.com/pjsip/pjproject/archive/refs/tags/${PJSIP_VERSION}.tar.gz"
 BUILD_DIR="/tmp/pjsip-build"
-INSTALL_PREFIX="/usr/local"
+INSTALL_PREFIX="${SCRIPT_DIR}/install"
 
 echo "=========================================="
 echo "PJSIP ${PJSIP_VERSION} 编译脚本 (macOS)"
@@ -52,6 +54,9 @@ cat > pjlib/include/pj/config_site.h << 'EOF'
 
 /* 最大通话数 */
 #define PJSUA_MAX_CALLS 8
+
+/* 最大账号数：Voice9 支持多账号，必须同步调整 */
+#define PJSUA_MAX_ACC 32
 
 /* 启用 ICE */
 #define PJMEDIA_HAS_ICE 1
@@ -110,7 +115,6 @@ export CPPFLAGS="-I/usr/local/include -I/opt/homebrew/include"
     --with-bcg729 \
     --with-ssl \
     --with-external-speex \
-    --enable-shared \
     PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig
 
 # ─── 5. 编译 ──────────────────────────────────────────────────────────────────
@@ -118,13 +122,22 @@ echo ""
 echo "[5/6] 编译 PJSIP..."
 
 make dep
+
+# PJSIP 2.14.1 源码缺少 g722 子目录的输出目录创建规则，会导致
+# "No rule to make target output/.../g722/g722_enc.o" 错误，手动补齐。
+for d in pjmedia/build/output/pjmedia-codec-*; do
+    if [ -d "$d" ]; then
+        mkdir -p "$d/g722"
+    fi
+done
+
 make -j$(sysctl -n hw.ncpu)
 
 # ─── 6. 安装 ──────────────────────────────────────────────────────────────────
 echo ""
 echo "[6/6] 安装 PJSIP..."
 
-sudo make install
+make install
 
 echo ""
 echo "=========================================="

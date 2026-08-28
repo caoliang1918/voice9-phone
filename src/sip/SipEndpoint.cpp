@@ -9,6 +9,7 @@
 #include <pjsua-lib/pjsua.h>
 #include <pjmedia-codec/bcg729.h>
 #include <pjmedia-codec/opus.h>
+#include <pjmedia/echo.h>
 
 #include <QByteArray>
 #include <QRandomGenerator>
@@ -104,12 +105,12 @@ bool SipEndpoint::initialize()
         epConfig.logConfig.level = 3;
         epConfig.logConfig.consoleLevel = 2;
 
-        // 媒体配置
-        epConfig.medConfig.clockRate = 8000;          // 默认采样率
-        epConfig.medConfig.audioFramePtime = 20;      // 帧时长 (ms)
-        epConfig.medConfig.noVad = false;             // 启用 VAD
-        epConfig.medConfig.ecOptions = 0;             // 回声消除选项
-        epConfig.medConfig.ecTailLen = 200;           // 回声消除尾长 (ms)
+        // 媒体配置：提升通话音质并启用 3A 处理（AEC/NS/AGC）
+        epConfig.medConfig.clockRate = 16000;         // 会议桥采样率提升到 16kHz（宽带），告别 8kHz 的闷/杂音
+        epConfig.medConfig.audioFramePtime = 20;        // 帧时长 (ms)
+        epConfig.medConfig.noVad = true;                // 关闭 VAD：避免舒适噪声和语音截断，让声音更连续干净
+        epConfig.medConfig.ecTailLen = 200;             // 回声消除尾长 (ms)
+        epConfig.medConfig.ecOptions = PJMEDIA_ECHO_USE_NOISE_SUPPRESSOR | PJMEDIA_ECHO_USE_GAIN_CONTROLLER;
 
         // 用户代理字符串
         epConfig.uaConfig.userAgent = "Voice9Phone/1.0";

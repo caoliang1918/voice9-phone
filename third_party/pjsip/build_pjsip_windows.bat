@@ -114,6 +114,8 @@ echo [5/8] Writing config_site.h...
     echo #define PJMEDIA_HAS_FFMPEG 1
     echo /* Max simultaneous calls */
     echo #define PJSUA_MAX_CALLS 8
+    echo /* Max accounts */
+    echo #define PJSUA_MAX_ACC 32
     echo /* Enable ICE */
     echo #define PJMEDIA_HAS_ICE 1
     echo /* Enable TURN */

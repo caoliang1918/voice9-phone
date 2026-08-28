@@ -199,6 +199,15 @@ void ApiServer::handleRegister(QTcpSocket* socket, const QByteArray& body)
         return;
     }
 
+    // 账号数量上限
+    if (AccountManager::instance().count() >= AccountManager::MaxAccounts) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = QString("Maximum number of accounts reached: %1").arg(AccountManager::MaxAccounts);
+        sendJson(socket, 400, "Bad Request", err);
+        return;
+    }
+
     // 多账号：走 AccountManager 新增/更新账号（同 username@server 覆盖重配）
     QString transport = obj.value("transport").toString().trimmed();
     if (transport.isEmpty()) {

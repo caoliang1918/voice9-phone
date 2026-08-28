@@ -23,6 +23,7 @@ class AccountManager : public QAbstractListModel
     Q_OBJECT
 
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(int maxAccounts READ maxAccounts CONSTANT)
     Q_PROPERTY(QString defaultAccountId READ defaultAccountId WRITE setDefaultAccountId NOTIFY defaultAccountIdChanged)
     Q_PROPERTY(bool anyRegistered READ anyRegistered NOTIFY anyRegStateChanged)
     // 默认外呼账号的注册状态（SipAccount::RegState 枚举值，无账号时为 Unregistered），
@@ -30,6 +31,7 @@ class AccountManager : public QAbstractListModel
     Q_PROPERTY(int defaultAccountRegState READ defaultAccountRegState NOTIFY defaultAccountRegStateChanged)
 
 public:
+    static constexpr int MaxAccounts = 32;
     enum Roles {
         AccountIdRole = Qt::UserRole + 1,
         UsernameRole,
@@ -51,6 +53,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     int count() const { return m_accounts.size(); }
+    int maxAccounts() const { return MaxAccounts; }
     QString defaultAccountId() const { return m_defaultAccountId; }
     bool anyRegistered() const;
     int defaultAccountRegState() const;

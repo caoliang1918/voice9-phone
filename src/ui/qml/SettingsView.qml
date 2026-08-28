@@ -229,7 +229,7 @@ Item {
                                 Material.background: Material.Green
                                 Material.foreground: "white"
                                 enabled: newServer.text !== "" && newUsername.text !== ""
-                                         && newPassword.text !== ""
+                                         && newPassword.text !== "" && accountManager.count < accountManager.maxAccounts
                                 onClicked: {
                                     accountManager.addAccount(newServer.text, newUsername.text,
                                                               newPassword.text,

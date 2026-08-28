@@ -113,6 +113,12 @@ QString AccountManager::addAccount(const QString& server,
     const int row = acc ? m_accounts.indexOf(acc) : m_accounts.size();
     const bool isNew = !acc;
 
+    if (isNew && m_accounts.size() >= MaxAccounts) {
+        LOG_WARNING("Add account rejected: maximum number of accounts reached ("
+                    + QString::number(MaxAccounts) + ")");
+        return QString();
+    }
+
     if (!acc) {
         beginInsertRows(QModelIndex(), row, row);
         acc = new SipAccount(this);
