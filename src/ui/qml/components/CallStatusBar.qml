@@ -43,18 +43,15 @@ Rectangle {
             Item {
                 id: accountSwitcher
                 visible: accountManager.count > 0
-                implicitWidth: currentLabel.implicitWidth + menuArrow.implicitWidth + 6
+                implicitWidth: currentLabel.implicitWidth + 6
                 implicitHeight: 32
 
                 // JS 辅助：取指定行账号的显示名（显示名优先，回退用户名）
                 function displayNameAt(i) {
-                    var idx = accountManager.index(i, 0)
-                    var name = accountManager.data(idx, 259)   // DisplayNameRole
-                    var id = accountManager.data(idx, 258)     // UsernameRole
-                    return name !== "" ? name : id
+                    return accountManager.displayNameAt(i)
                 }
                 function accountIdAt(i) {
-                    return accountManager.data(accountManager.index(i, 0), 257)  // AccountIdRole
+                    return accountManager.accountIdAt(i)
                 }
                 function defaultIndex() {
                     var defId = accountManager.defaultAccountId
@@ -76,14 +73,6 @@ Rectangle {
                               : ""
                         font.pixelSize: 13
                         color: "#2C3E50"
-                    }
-
-                    Label {
-                        id: menuArrow
-                        Layout.alignment: Qt.AlignVCenter
-                        text: "\u25BE"   // ▾ 小箭头提示可切换
-                        font.pixelSize: 10
-                        color: "#7F8C8D"
                     }
                 }
 
@@ -108,25 +97,50 @@ Rectangle {
                     topPadding: 2
                     bottomPadding: 2
 
-                    // 重建菜单项：账号数或默认账号变化时刷新
-                    Instantiator {
+                    // 账号超过 8 个时固定可视高度并出现滚动条
+                    contentItem: ListView {
+                        id: menuListView
+                        implicitHeight: Math.min(accountManager.count, 8) * 34
+                        clip: true
                         model: accountManager.count
-                        onObjectAdded: function(index, object) { accountMenu.insertItem(index, object) }
-                        onObjectRemoved: function(index, object) { accountMenu.removeItem(object) }
+
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
                         delegate: MenuItem {
+                            width: menuListView.width
                             text: accountSwitcher.displayNameAt(index)
                             font.pixelSize: 13
+                            // 选中项文字加粗
+                            font.bold: index === accountSwitcher.defaultIndex()
                             // 显式压低行高：Material 隐式高度不完全由 padding 决定
                             implicitHeight: 34
                             topPadding: 0
                             bottomPadding: 0
                             leftPadding: 12
                             rightPadding: 12
+                            // 选中项蓝色高亮背景 + 左侧指示条；非选中项保留悬停反馈
+                            background: Rectangle {
+                                color: index === accountSwitcher.defaultIndex()
+                                       ? "#E3EDF8"
+                                       : (parent.hovered ? "#F0F3F5" : "transparent")
+                                radius: 4
+                                Rectangle {
+                                    visible: index === accountSwitcher.defaultIndex()
+                                    width: 3
+                                    height: parent.height - 8
+                                    radius: 1.5
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: "#4A90D9"
+                                }
+                            }
                             onClicked: {
                                 var id = accountSwitcher.accountIdAt(index)
                                 if (id !== "") {
                                     accountManager.defaultAccountId = id
                                 }
+                                // contentItem 是自定义 ListView 时 Menu 不会自动关闭，需手动关闭
+                                accountMenu.close()
                             }
                         }
                     }

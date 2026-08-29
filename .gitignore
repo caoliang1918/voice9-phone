@@ -29,3 +29,4 @@ third_party/pjsip/*.zip
 .vscode/
 .cache/
 compile_commands.json
+dist/

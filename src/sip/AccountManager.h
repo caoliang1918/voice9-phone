@@ -35,6 +35,7 @@ public:
     enum Roles {
         AccountIdRole = Qt::UserRole + 1,
         UsernameRole,
+        PasswordRole,
         DisplayNameRole,
         ServerRole,
         TransportRole,
@@ -87,6 +88,26 @@ public:
      * @brief 重新注册指定账号（注册失败后手动重试）
      */
     Q_INVOKABLE void reRegister(const QString& accountId);
+
+    /**
+     * @brief 取指定行账号的显示名（显示名优先，回退用户名）
+     */
+    Q_INVOKABLE QString displayNameAt(int row) const;
+
+    /**
+     * @brief 取指定行账号的 ID（username@server）
+     */
+    Q_INVOKABLE QString accountIdAt(int row) const;
+
+    /**
+     * @brief 编辑账号（重新配置；若 username/server 改变则替换为新账号）
+     */
+    Q_INVOKABLE bool editAccount(const QString& oldAccountId,
+                                 const QString& server,
+                                 const QString& username,
+                                 const QString& password,
+                                 const QString& transport = "TCP",
+                                 const QString& displayName = QString());
 
     /**
      * @brief 注销指定账号（保留配置）

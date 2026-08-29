@@ -34,8 +34,8 @@ bool ApiServer::listen(quint16 port)
     m_server = new QTcpServer(this);
     connect(m_server, &QTcpServer::newConnection, this, &ApiServer::onNewConnection);
 
-    // 监听所有网卡，便于远程工具触发注册
-    if (!m_server->listen(QHostAddress::AnyIPv4, port)) {
+    // 仅监听本机回环地址，HTTP API 不接受外部网络请求
+    if (!m_server->listen(QHostAddress::LocalHost, port)) {
         LOG_ERROR("API server failed to listen on port " + QString::number(port) +
                   ": " + m_server->errorString());
         return false;

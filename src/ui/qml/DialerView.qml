@@ -81,7 +81,6 @@ Item {
             font.letterSpacing: 1
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            placeholderText: "Enter number"
             placeholderTextColor: "#C0C6CC"
             color: "#2C3E50"
             selectByMouse: true

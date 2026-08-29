@@ -30,6 +30,7 @@ QVariant AccountManager::data(const QModelIndex& index, int role) const
     switch (role) {
     case AccountIdRole:     return acc->accountId();
     case UsernameRole:      return acc->username();
+    case PasswordRole:      return acc->password();
     case DisplayNameRole:   return acc->displayName();
     case ServerRole:        return acc->server();
     case TransportRole:     return acc->transport();
@@ -46,6 +47,7 @@ QHash<int, QByteArray> AccountManager::roleNames() const
     QHash<int, QByteArray> roles;
     roles[AccountIdRole]    = "accountId";
     roles[UsernameRole]     = "username";
+    roles[PasswordRole]     = "password";
     roles[DisplayNameRole]  = "displayName";
     roles[ServerRole]       = "server";
     roles[TransportRole]    = "transport";
@@ -205,6 +207,92 @@ void AccountManager::reRegister(const QString& accountId)
         acc->configure(acc->server(), acc->username(), acc->password(),
                        acc->transport(), acc->displayName());
     }
+}
+
+QString AccountManager::displayNameAt(int row) const
+{
+    if (row < 0 || row >= m_accounts.size()) {
+        return QString();
+    }
+    const SipAccount* acc = m_accounts.at(row);
+    return acc->displayName().isEmpty() ? acc->username() : acc->displayName();
+}
+
+QString AccountManager::accountIdAt(int row) const
+{
+    if (row < 0 || row >= m_accounts.size()) {
+        return QString();
+    }
+    return m_accounts.at(row)->accountId();
+}
+
+bool AccountManager::editAccount(const QString& oldAccountId,
+                                 const QString& server,
+                                 const QString& username,
+                                 const QString& password,
+                                 const QString& transport,
+                                 const QString& displayName)
+{
+    SipAccount* oldAcc = findAccount(oldAccountId);
+    if (!oldAcc) {
+        LOG_WARNING("Edit account: not found " + oldAccountId);
+        return false;
+    }
+
+    QString newId = username.trimmed() + "@" + server.trimmed();
+    bool wasDefault = (m_defaultAccountId == oldAccountId);
+
+    if (newId == oldAccountId) {
+        // 标识不变：直接重新配置（内部会注销旧注册并重新注册）
+        oldAcc->configure(server, username, password, transport, displayName);
+    } else {
+        // 标识改变：先按原位置移除，再在原位置插入新账号，保持列表顺序
+        int row = m_accounts.indexOf(oldAcc);
+        if (row < 0) {
+            return false;
+        }
+
+        beginRemoveRows(QModelIndex(), row, row);
+        m_accounts.removeAt(row);
+        endRemoveRows();
+        delete oldAcc;
+
+        SipAccount* acc = new SipAccount(this);
+        connect(acc, &SipAccount::regStateChanged, this, [this, acc]() {
+            int r = m_accounts.indexOf(acc);
+            if (r >= 0) {
+                emit dataChanged(index(r), index(r), {RegStateRole, RegStateTextRole});
+            }
+            emit anyRegStateChanged();
+            emit accountRegStateChanged();
+            emit defaultAccountRegStateChanged();
+        });
+        connect(acc, &SipAccount::accountInfoChanged, this, [this, acc]() {
+            int r = m_accounts.indexOf(acc);
+            if (r >= 0) {
+                emit dataChanged(index(r), index(r),
+                                 {AccountIdRole, UsernameRole, PasswordRole, DisplayNameRole,
+                                  ServerRole, TransportRole, SipUriRole, IsDefaultRole});
+            }
+        });
+
+        beginInsertRows(QModelIndex(), row, row);
+        m_accounts.insert(row, acc);
+        endInsertRows();
+
+        acc->configure(server, username, password, transport, displayName);
+
+        // 保持默认账号跟随修改后的新账号
+        if (wasDefault) {
+            setDefaultAccountId(newId);
+        }
+    }
+
+    persist();
+    emit anyRegStateChanged();
+    emit accountRegStateChanged();
+    emit defaultAccountRegStateChanged();
+    return true;
 }
 
 void AccountManager::unregisterAccount(const QString& accountId)

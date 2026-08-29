@@ -7,6 +7,9 @@ import QtMultimedia
 Item {
     id: settingsView
 
+    // 当前正在编辑的账号 ID，空字符串表示新增
+    property string editingAccountId: ""
+
     // SIP 注册状态常量（对应 SipAccount::RegState 枚举值）
     readonly property int regStateUnregistered: 0
     readonly property int regStateRegistering: 1
@@ -42,12 +45,22 @@ Item {
                     spacing: 12
 
                     // 账号列表：绿点(在线状态) + 名称 + 服务器地址(transport:server) + 删除
-                    Repeater {
+                    // 账号超过 8 个时固定可视高度并出现滚动条
+                    ListView {
+                        Layout.fillWidth: true
+                        implicitHeight: {
+                            var n = Math.min(accountManager.count, 8)
+                            return n * 48 + Math.max(0, n - 1) * 12
+                        }
+                        clip: true
+                        spacing: 12
                         model: accountManager
 
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
                         delegate: Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 48
+                            width: ListView.view.width
+                            height: 48
                             radius: 8
                             color: "#F2F5F8"
 
@@ -136,6 +149,22 @@ Item {
                                     }
                                 }
 
+                                // 编辑账号（填入表单）
+                                Button {
+                                    text: "编辑"
+                                    flat: true
+                                    Material.foreground: Material.Blue
+                                    onClicked: {
+                                        editingAccountId = accountId
+                                        newServer.text = server
+                                        newUsername.text = username
+                                        newPassword.text = password
+                                        newDisplayName.text = displayName
+                                        newTransport.currentIndex = newTransport.find(transport)
+                                        addForm.visible = true
+                                    }
+                                }
+
                                 // 删除账号（单个）
                                 Button {
                                     text: "删除"
@@ -158,7 +187,19 @@ Item {
                     Button {
                         text: addForm.visible ? "收起" : "+ 添加账号"
                         flat: true
-                        onClicked: addForm.visible = !addForm.visible
+                        onClicked: {
+                            if (addForm.visible) {
+                                addForm.visible = false
+                            } else {
+                                editingAccountId = ""
+                                newServer.text = ""
+                                newUsername.text = ""
+                                newPassword.text = ""
+                                newDisplayName.text = ""
+                                newTransport.currentIndex = 1
+                                addForm.visible = true
+                            }
+                        }
                     }
 
                     // 添加账号表单
@@ -225,20 +266,31 @@ Item {
                                 onClicked: addForm.visible = false
                             }
                             Button {
-                                text: "添加并注册"
+                                text: editingAccountId !== "" ? "保存修改" : "添加并注册"
                                 Material.background: Material.Green
                                 Material.foreground: "white"
                                 enabled: newServer.text !== "" && newUsername.text !== ""
-                                         && newPassword.text !== "" && accountManager.count < accountManager.maxAccounts
+                                         && newPassword.text !== ""
+                                         && (editingAccountId !== "" || accountManager.count < accountManager.maxAccounts)
                                 onClicked: {
-                                    accountManager.addAccount(newServer.text, newUsername.text,
-                                                              newPassword.text,
-                                                              newTransport.currentText,
-                                                              newDisplayName.text)
+                                    if (editingAccountId !== "") {
+                                        accountManager.editAccount(editingAccountId,
+                                                                 newServer.text, newUsername.text,
+                                                                 newPassword.text,
+                                                                 newTransport.currentText,
+                                                                 newDisplayName.text)
+                                        editingAccountId = ""
+                                    } else {
+                                        accountManager.addAccount(newServer.text, newUsername.text,
+                                                                  newPassword.text,
+                                                                  newTransport.currentText,
+                                                                  newDisplayName.text)
+                                    }
                                     newServer.text = ""
                                     newUsername.text = ""
                                     newPassword.text = ""
                                     newDisplayName.text = ""
+                                    newTransport.currentIndex = 1
                                     addForm.visible = false
                                 }
                             }

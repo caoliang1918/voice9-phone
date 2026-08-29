@@ -9,7 +9,7 @@
 
 namespace {
 // 本地 HTTP API 服务监听端口（注册/状态查询接口）
-constexpr quint16 kApiServerPort = 8080;
+constexpr quint16 kApiServerPort = 5070;
 }
 
 Application::Application(QObject* parent)
