@@ -105,8 +105,10 @@ public:
     void handleIncomingCall(int callId, const QString& v9CallId);
     /**
      * @brief 多账号：来电走所属账号（由 SipAccount::onIncomingCall 传入 this）
+     * @param answerMode 来电 INVITE 的 Answer-Mode 头值（RFC 5373），"auto" 时强制自动应答
      */
-    void handleIncomingCall(int callId, const QString& v9CallId, SipAccount* account);
+    void handleIncomingCall(int callId, const QString& v9CallId, SipAccount* account,
+                            const QString& answerMode = QString());
     void onCallEnded(int callId, const QString& number, int duration);
 
 signals:

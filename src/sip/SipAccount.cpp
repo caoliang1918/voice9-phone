@@ -175,9 +175,15 @@ void SipAccount::onIncomingCall(pjsua2::OnIncomingCallParam& prm)
         LOG_INFO("V9-CALL-ID: " + v9CallId);
     }
 
+    // 解析 RFC 5373 Answer-Mode 头：值为 auto 时自动应答
+    QString answerMode = SipEndpoint::headerValueFromRxData(prm.rdata.pjRxData, "Answer-Mode");
+    if (!answerMode.isEmpty()) {
+        LOG_INFO("Answer-Mode: " + answerMode);
+    }
+
     // 来电所属账号可能不是默认外呼账号，必须把 this 传下去，
     // 否则 CallManager 会用默认账号包装 callId（账号不匹配导致应答/挂断异常）
-    CallManager::instance().handleIncomingCall(prm.callId, v9CallId, this);
+    CallManager::instance().handleIncomingCall(prm.callId, v9CallId, this, answerMode);
 
     emit incomingCall(prm.callId, QString(), QString());
 }

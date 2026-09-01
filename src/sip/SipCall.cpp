@@ -550,9 +550,10 @@ void SipCall::tickDuration(int elapsedMs)
     }
 }
 
-void SipCall::handleAutoAnswer()
+void SipCall::handleAutoAnswer(bool force)
 {
-    if (!AppConfig::instance().autoAnswerEnabled()) {
+    // force：对方 Answer-Mode: auto 请求时无视本地开关；否则须设置页开启
+    if (!force && !AppConfig::instance().autoAnswerEnabled()) {
         return;
     }
 
@@ -580,13 +581,16 @@ void SipCall::startRecording(pjsua2::AudioMedia& callAudio)
         QString dir = StorageManager::dailyRecordDir();
 
         // 文件名: 时分秒_主叫_被叫_<V9-CALL-ID 或 毫秒时间戳>.wav
+        // 多账号体系：本机号码取自通话所属账号（AppConfig::sipUsername 是单账号遗留字段，已废弃）
+        QString localNumber = m_sipAccount ? m_sipAccount->username()
+                                           : AppConfig::instance().sipUsername();
         QString caller;
         QString callee;
         if (m_direction == CallDirection::Incoming) {
             caller = m_remoteNumber;                                     // 对方为主叫
-            callee = AppConfig::instance().sipUsername();                // 本地账号为被叫
+            callee = localNumber;                                        // 本地账号为被叫
         } else {
-            caller = AppConfig::instance().sipUsername();                // 本地账号为主叫
+            caller = localNumber;                                        // 本地账号为主叫
             callee = m_remoteNumber;                                     // 对方为被叫
         }
 

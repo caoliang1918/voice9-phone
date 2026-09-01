@@ -435,7 +435,8 @@ void CallManager::handleIncomingCall(int callId, const QString& v9CallId)
     handleIncomingCall(callId, v9CallId, nullptr);
 }
 
-void CallManager::handleIncomingCall(int callId, const QString& v9CallId, SipAccount* account)
+void CallManager::handleIncomingCall(int callId, const QString& v9CallId, SipAccount* account,
+                                     const QString& answerMode)
 {
     // 来电所属账号：SipAccount 回调传入；为空时回退到旧单账号引用
     if (!account) {
@@ -492,7 +493,14 @@ void CallManager::handleIncomingCall(int callId, const QString& v9CallId, SipAcc
     call->setRemoteName(fromNumber);
     call->setCallIdTag(v9CallId);
     call->setRinging();
-    call->sendRinging();
+
+    // RFC 5373 Answer-Mode 头：值为 auto（FreeSWITCH 实际也可能发 true）时
+    // 对方显式请求立即应答，不发送 180 Ringing（对讲/广播场景不应听到振铃）
+    bool answerModeAuto = answerMode.compare("auto", Qt::CaseInsensitive) == 0
+                          || answerMode.compare("true", Qt::CaseInsensitive) == 0;
+    if (!answerModeAuto) {
+        call->sendRinging();
+    }
     m_callPool.append(call);
 
     LOG_INFO("Incoming call from: " + fromNumber);
@@ -507,10 +515,14 @@ void CallManager::handleIncomingCall(int callId, const QString& v9CallId, SipAcc
 
     setActiveCall(call);
 
-    // 处理自动应答
-    if (AppConfig::instance().autoAnswerEnabled()) {
+    // 处理自动应答：对方显式请求（Answer-Mode: auto）时立即应答（无振铃、无延迟）；
+    // 本地设置页开启自动应答时按配置延迟倒计时接听
+    if (answerModeAuto) {
+        LOG_INFO("Auto-answer (Answer-Mode: auto), answering immediately");
+        call->answerCall();
+    } else if (AppConfig::instance().autoAnswerEnabled()) {
         LOG_INFO("Auto-answer enabled for incoming call");
-        // SipCall 内部会处理自动应答定时器
+        // SipCall 内部会处理自动应答倒计时
         call->startAutoAnswer();
     }
 

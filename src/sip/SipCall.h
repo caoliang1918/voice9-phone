@@ -149,8 +149,9 @@ public:
 
     /**
      * @brief 启动自动应答倒计时
+     * @param force true 时无视设置页开关强制应答（对方 Answer-Mode: auto 请求）
      */
-    void startAutoAnswer() { handleAutoAnswer(); }
+    void startAutoAnswer(bool force = false) { handleAutoAnswer(force); }
 
     /**
      * @brief 获取音频流实时统计（参考 Linphone 通话信息面板）
@@ -183,7 +184,7 @@ private:
     void setCallState(CallState state);
     void startDurationTimer();
     void stopDurationTimer();
-    void handleAutoAnswer();
+    void handleAutoAnswer(bool force = false);
     void cancelAutoAnswer();
 
     // 动态编解码器管理：音频通话时临时禁用视频 codec，避免 SDP 携带 H264
