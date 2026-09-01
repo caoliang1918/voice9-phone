@@ -495,12 +495,10 @@ void CallManager::handleIncomingCall(int callId, const QString& v9CallId, SipAcc
     call->setRinging();
 
     // RFC 5373 Answer-Mode 头：值为 auto（FreeSWITCH 实际也可能发 true）时
-    // 对方显式请求立即应答，不发送 180 Ringing（对讲/广播场景不应听到振铃）
+    // 先回 180 Ringing 再立即应答，对方听到极短暂振铃后接通（对讲/广播场景）
     bool answerModeAuto = answerMode.compare("auto", Qt::CaseInsensitive) == 0
                           || answerMode.compare("true", Qt::CaseInsensitive) == 0;
-    if (!answerModeAuto) {
-        call->sendRinging();
-    }
+    call->sendRinging();
     m_callPool.append(call);
 
     LOG_INFO("Incoming call from: " + fromNumber);
