@@ -1,9 +1,12 @@
 #include "SipCall.h"
 #include "SipAccount.h"
+#include "SipEndpoint.h"
 #include "CallManager.h"
 #include "config/AppConfig.h"
 #include "utils/Logger.h"
 #include "utils/StorageManager.h"
+
+#include <pjsua-lib/pjsua.h>
 
 #include <chrono>
 #include <QDateTime>
@@ -369,8 +372,27 @@ void SipCall::muteVideo(bool mute)
 void SipCall::sendDtmf(const QString& digits)
 {
     try {
-        this->dialDtmf(digits.toStdString());
-        LOG_INFO("DTMF sent: " + digits);
+        // 使用配置的 DTMF 发送方式（RFC2833 或 SIP INFO）
+        const QString& method = AppConfig::instance().dtmfMethod();
+        pjsua_dtmf_method dtmfType = PJSUA_DTMF_METHOD_RFC2833;
+        if (method == "SIP_INFO") {
+            dtmfType = PJSUA_DTMF_METHOD_SIP_INFO;
+        }
+
+        // 构建 pjsua_call_send_dtmf_param
+        pjsua_call_send_dtmf_param param;
+        pjsua_call_send_dtmf_param_default(&param);
+        param.method = dtmfType;
+        param.digits = pj_str((char*)digits.toUtf8().data());
+        param.duration = PJSUA_CALL_SEND_DTMF_DURATION_DEFAULT; // 160ms
+
+        // 调用 C API 发送 DTMF
+        pj_status_t status = pjsua_call_send_dtmf(this->getId(), &param);
+        if (status == PJ_SUCCESS) {
+            LOG_INFO("DTMF sent via " + method + ": " + digits);
+        } else {
+            LOG_ERROR("Failed to send DTMF via " + method + ", status=" + QString::number(status));
+        }
 
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to send DTMF: " + QString::fromStdString(err.reason));

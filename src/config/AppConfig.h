@@ -42,6 +42,22 @@ class AppConfig : public QObject
     Q_PROPERTY(bool enableG729  READ enableG729  WRITE setEnableG729  NOTIFY enableG729Changed)
     Q_PROPERTY(bool enableH264  READ enableH264  WRITE setEnableH264  NOTIFY enableH264Changed)
 
+    // 网络
+    Q_PROPERTY(QString dtmfMethod       READ dtmfMethod       WRITE setDtmfMethod       NOTIFY dtmfMethodChanged)
+    Q_PROPERTY(bool    allowIPv6        READ allowIPv6        WRITE setAllowIPv6        NOTIFY allowIPv6Changed)
+    Q_PROPERTY(int     downloadBandwidth READ downloadBandwidth WRITE setDownloadBandwidth NOTIFY downloadBandwidthChanged)
+    Q_PROPERTY(int     uploadBandwidth   READ uploadBandwidth   WRITE setUploadBandwidth   NOTIFY uploadBandwidthChanged)
+    Q_PROPERTY(bool    adaptiveRateControl READ adaptiveRateControl WRITE setAdaptiveRateControl NOTIFY adaptiveRateControlChanged)
+    Q_PROPERTY(QString presenceRlsUri   READ presenceRlsUri   WRITE setPresenceRlsUri   NOTIFY presenceRlsUriChanged)
+    Q_PROPERTY(int     sipUdpPort       READ sipUdpPort       WRITE setSipUdpPort       NOTIFY sipUdpPortChanged)
+    Q_PROPERTY(int     sipTcpPort       READ sipTcpPort       WRITE setSipTcpPort       NOTIFY sipTcpPortChanged)
+    Q_PROPERTY(int     audioRtpPort     READ audioRtpPort     WRITE setAudioRtpPort     NOTIFY audioRtpPortChanged)
+    Q_PROPERTY(int     videoRtpPort     READ videoRtpPort     WRITE setVideoRtpPort     NOTIFY videoRtpPortChanged)
+    
+    // 媒体加密
+    Q_PROPERTY(QString mediaEncryption      READ mediaEncryption      WRITE setMediaEncryption      NOTIFY mediaEncryptionChanged)
+    Q_PROPERTY(bool    encryptionMandatory  READ encryptionMandatory  WRITE setEncryptionMandatory  NOTIFY encryptionMandatoryChanged)
+
 public:
     explicit AppConfig(QObject* parent = nullptr);
     ~AppConfig() override;
@@ -111,6 +127,44 @@ public:
     bool enableH264() const { return m_enableH264; }
     void setEnableH264(bool enabled);
 
+    // 网络
+    QString dtmfMethod() const { return m_dtmfMethod; }
+    void setDtmfMethod(const QString& method);
+
+    bool allowIPv6() const { return m_allowIPv6; }
+    void setAllowIPv6(bool allow);
+
+    int downloadBandwidth() const { return m_downloadBandwidth; }
+    void setDownloadBandwidth(int kbps);
+
+    int uploadBandwidth() const { return m_uploadBandwidth; }
+    void setUploadBandwidth(int kbps);
+
+    bool adaptiveRateControl() const { return m_adaptiveRateControl; }
+    void setAdaptiveRateControl(bool enable);
+
+    QString presenceRlsUri() const { return m_presenceRlsUri; }
+    void setPresenceRlsUri(const QString& uri);
+
+    int sipUdpPort() const { return m_sipUdpPort; }
+    void setSipUdpPort(int port);
+
+    int sipTcpPort() const { return m_sipTcpPort; }
+    void setSipTcpPort(int port);
+
+    int audioRtpPort() const { return m_audioRtpPort; }
+    void setAudioRtpPort(int port);
+
+    int videoRtpPort() const { return m_videoRtpPort; }
+    void setVideoRtpPort(int port);
+
+    // 媒体加密
+    QString mediaEncryption() const { return m_mediaEncryption; }
+    void setMediaEncryption(const QString& encryption);
+
+    bool encryptionMandatory() const { return m_encryptionMandatory; }
+    void setEncryptionMandatory(bool mandatory);
+
     // 持久化
     Q_INVOKABLE void save();
     Q_INVOKABLE void load();
@@ -128,6 +182,18 @@ signals:
     void videoCaptureDeviceChanged();
     void enableG729Changed();
     void enableH264Changed();
+    void dtmfMethodChanged();
+    void allowIPv6Changed();
+    void downloadBandwidthChanged();
+    void uploadBandwidthChanged();
+    void adaptiveRateControlChanged();
+    void presenceRlsUriChanged();
+    void sipUdpPortChanged();
+    void sipTcpPortChanged();
+    void audioRtpPortChanged();
+    void videoRtpPortChanged();
+    void mediaEncryptionChanged();
+    void encryptionMandatoryChanged();
 
 private:
     QString configFilePath() const;
@@ -157,4 +223,20 @@ private:
     // 编解码器
     bool m_enableG729 = true;
     bool m_enableH264 = true;
+
+    // 网络
+    QString m_dtmfMethod = "RFC2833";       // "RFC2833" 或 "SIP_INFO"
+    bool    m_allowIPv6 = false;
+    int     m_downloadBandwidth = 0;         // kbps, 0=不限制
+    int     m_uploadBandwidth = 0;           // kbps, 0=不限制
+    bool    m_adaptiveRateControl = true;
+    QString m_presenceRlsUri;                // RLS URI
+    int     m_sipUdpPort = 0;                // 0=自动
+    int     m_sipTcpPort = 0;                // 0=自动
+    int     m_audioRtpPort = 0;              // 0=自动
+    int     m_videoRtpPort = 0;              // 0=自动
+    
+    // 媒体加密
+    QString m_mediaEncryption = "None";      // "None", "SRTP", "ZRTP", "DTLS"
+    bool    m_encryptionMandatory = false;   // 是否强制加密
 };

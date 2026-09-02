@@ -8,44 +8,53 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 16
-        spacing: 12
+        anchors.margins: 24
+        spacing: 16
 
-        // 标题和搜索
+        // 标题和添加按钮
         RowLayout {
             Layout.fillWidth: true
             spacing: 12
 
             Label {
                 text: "Contacts"
-                font.pixelSize: 24
+                font.pixelSize: 22
                 font.bold: true
+                color: "#2C3E50"
             }
 
             Item { Layout.fillWidth: true }
 
+            // 搜索框
+            TextField {
+                id: searchField
+                Layout.preferredWidth: 220
+                placeholderText: "Search contacts..."
+                selectByMouse: true
+                font.pixelSize: 13
+
+                background: Rectangle {
+                    color: "#F5F7FA"
+                    border.color: searchField.activeFocus ? "#14B8A6" : "#E8ECF0"
+                    border.width: searchField.activeFocus ? 2 : 1
+                    radius: 8
+                }
+            }
+
             // 添加联系人按钮
             RoundButton {
                 text: "+"
-                font.pixelSize: 20
-                Material.background: Material.accent
+                font.pixelSize: 18
+                Material.background: "#14B8A6"
+                Material.foreground: "white"
                 onClicked: addContactDialog.open()
             }
         }
 
-        // 搜索框
-        TextField {
-            id: searchField
+        Rectangle {
             Layout.fillWidth: true
-            placeholderText: "Search contacts..."
-            selectByMouse: true
-
-            background: Rectangle {
-                color: "#F5F5F5"
-                border.color: searchField.activeFocus ? Material.accent : "transparent"
-                border.width: searchField.activeFocus ? 2 : 0
-                radius: 8
-            }
+            height: 1
+            color: "#DDE2E6"
         }
 
         // 联系人列表
@@ -55,13 +64,15 @@ Item {
             Layout.fillHeight: true
             clip: true
             model: contactsModel
-            spacing: 2
+            spacing: 4
 
             delegate: Rectangle {
                 width: contactsList.width
                 height: 60
-                color: mouseArea.containsMouse ? "#F0F0F0" : "white"
+                color: mouseArea.containsMouse ? "#F5F7FA" : "#FFFFFF"
                 radius: 8
+                border.color: "#E8ECF0"
+                border.width: 1
 
                 RowLayout {
                     anchors.fill: parent
@@ -69,17 +80,17 @@ Item {
                     anchors.rightMargin: 16
                     spacing: 12
 
-                    // 头像占位
+                    // 头像
                     Rectangle {
                         Layout.preferredWidth: 40
                         Layout.preferredHeight: 40
                         radius: 20
-                        color: Material.accent
+                        color: "#14B8A6"
 
                         Label {
                             anchors.centerIn: parent
                             text: name.toString().charAt(0).toUpperCase()
-                            font.pixelSize: 18
+                            font.pixelSize: 16
                             font.bold: true
                             color: "white"
                         }
@@ -92,24 +103,26 @@ Item {
 
                         Label {
                             text: name
-                            font.pixelSize: 16
+                            font.pixelSize: 14
                             font.bold: true
+                            color: "#2C3E50"
                         }
 
                         Label {
                             text: number
-                            font.pixelSize: 13
-                            color: "#7F8C8D"
+                            font.pixelSize: 12
+                            color: "#78848D"
                         }
                     }
 
                     // 呼叫按钮
                     RoundButton {
-                        Layout.preferredWidth: 40
-                        Layout.preferredHeight: 40
+                        Layout.preferredWidth: 36
+                        Layout.preferredHeight: 36
                         text: "\u260E"
-                        font.pixelSize: 16
-                        Material.background: Material.Green
+                        font.pixelSize: 14
+                        Material.background: "#14B8A6"
+                        Material.foreground: "white"
 
                         onClicked: {
                             callManager.makeCall(number)
@@ -128,13 +141,25 @@ Item {
             }
 
             // 空状态
-            Label {
+            ColumnLayout {
                 anchors.centerIn: parent
-                text: "No contacts"
-                font.pixelSize: 16
-                color: "#95A5A6"
-                visible: contactsList.count === 0
+                spacing: 8
+
+                Label {
+                    text: "\uD83D\uDC64"
+                    font.pixelSize: 48
+                    Layout.alignment: Qt.AlignHCenter
+                    opacity: 0.3
+                }
+
+                Label {
+                    text: "No contacts"
+                    font.pixelSize: 15
+                    color: "#95A5A6"
+                    Layout.alignment: Qt.AlignHCenter
+                }
             }
+            visible: contactsList.count === 0
         }
     }
 
@@ -147,7 +172,6 @@ Item {
         standardButtons: Dialog.Ok | Dialog.Cancel
 
         width: 350
-        // 显式限定内容区宽度，避免 fillWidth 子项隐式宽度撑大弹窗出界
         contentWidth: 350 - leftPadding - rightPadding
 
         ColumnLayout {
@@ -158,6 +182,7 @@ Item {
                 id: contactName
                 Layout.fillWidth: true
                 placeholderText: "Name"
+                font.pixelSize: 13
             }
 
             TextField {
@@ -165,6 +190,7 @@ Item {
                 Layout.fillWidth: true
                 placeholderText: "Number"
                 inputMethodHints: Qt.ImhDigitsOnly
+                font.pixelSize: 13
             }
         }
 

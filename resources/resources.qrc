@@ -20,5 +20,8 @@
         <file>icons/icon_answer.png</file>
         <file>icons/icon_hangup.png</file>
         <file>icons/icon_call.png</file>
+        <file>icons/add.svg</file>
+        <file>icons/edit.svg</file>
+        <file>icons/delete.svg</file>
     </qresource>
 </RCC>

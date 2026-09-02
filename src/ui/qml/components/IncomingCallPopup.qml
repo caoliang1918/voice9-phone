@@ -64,7 +64,7 @@ Window {
             onPaint: {
                 var ctx = getContext("2d")
                 ctx.reset()
-                ctx.fillStyle = "#7CB518"
+                ctx.fillStyle = "#2ECC71"
                 ctx.beginPath()
                 ctx.moveTo(0, 0)
                 ctx.lineTo(36, 0)
@@ -183,7 +183,7 @@ Window {
                     width: 56
                     height: 56
                     radius: 28
-                    color: "#7CB518"
+                    color: "#2ECC71"
                     opacity: 0.3
                     transform: Translate { y: 3 }
                 }
@@ -195,7 +195,7 @@ Window {
                     width: 56
                     height: 56
                     radius: 28
-                    color: "#7CB518"
+                    color: "#2ECC71"
 
                     Behavior on scale {
                         NumberAnimation { duration: 150; easing.type: Easing.OutQuad }

@@ -2,6 +2,7 @@
 #include "SipCall.h"
 #include "SipEndpoint.h"
 #include "CallManager.h"
+#include "config/AppConfig.h"
 #include "utils/Logger.h"
 
 SipAccount::SipAccount(QObject* parent)
@@ -103,6 +104,40 @@ bool SipAccount::configure(const QString& server,
 
         // 注册重试间隔
         accConfig.regConfig.retryIntervalSec = 30;
+
+        // RTP 端口配置（通过 AccountMediaConfig.transportConfig）
+        if (AppConfig::instance().audioRtpPort() > 0) {
+            accConfig.mediaConfig.transportConfig.port = AppConfig::instance().audioRtpPort();
+            accConfig.mediaConfig.transportConfig.portRange = 100; // 端口范围 [port, port+100]
+            LOG_INFO("Audio RTP port range configured: " + QString::number(AppConfig::instance().audioRtpPort())
+                     + "-" + QString::number(AppConfig::instance().audioRtpPort() + 100));
+        }
+
+        // 媒体加密配置（SRTP/ZRTP/DTLS）
+        const QString& encryption = AppConfig::instance().mediaEncryption();
+        const bool mandatory = AppConfig::instance().encryptionMandatory();
+        
+        if (encryption == "SRTP") {
+            // SRTP: 使用 SDES 密钥协商
+            accConfig.mediaConfig.srtpUse = PJMEDIA_SRTP_MANDATORY;
+            accConfig.mediaConfig.srtpSecureSignaling = mandatory ? PJ_TRUE : PJ_FALSE;
+            LOG_INFO(QString("Media encryption configured: SRTP (mandatory=%1)").arg(mandatory ? "yes" : "no"));
+        } else if (encryption == "ZRTP") {
+            // ZRTP: 端到端加密（需要编译时启用 ZRTP 支持）
+            accConfig.mediaConfig.srtpUse = PJMEDIA_SRTP_OPTIONAL;
+            accConfig.mediaConfig.srtpSecureSignaling = PJ_FALSE;
+            LOG_INFO(QString("Media encryption configured: ZRTP (mandatory=%1)").arg(mandatory ? "yes" : "no"));
+        } else if (encryption == "DTLS") {
+            // DTLS-SRTP: 通过 DTLS 握手建立安全通道
+            accConfig.mediaConfig.srtpUse = PJMEDIA_SRTP_OPTIONAL;
+            accConfig.mediaConfig.srtpSecureSignaling = PJ_FALSE;
+            LOG_INFO(QString("Media encryption configured: DTLS-SRTP (mandatory=%1)").arg(mandatory ? "yes" : "no"));
+        } else {
+            // None: 不加密
+            accConfig.mediaConfig.srtpUse = PJMEDIA_SRTP_DISABLED;
+            accConfig.mediaConfig.srtpSecureSignaling = PJ_FALSE;
+            LOG_INFO("Media encryption configured: None");
+        }
 
         // 应用配置
         this->create(accConfig);

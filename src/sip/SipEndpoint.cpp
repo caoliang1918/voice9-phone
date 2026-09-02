@@ -1,4 +1,5 @@
 #include "SipEndpoint.h"
+#include "config/AppConfig.h"
 #include "utils/Logger.h"
 
 #include <pjsip/sip_config.h>
@@ -132,29 +133,32 @@ bool SipEndpoint::initialize()
         // 避免 From/To 里的账号地址与注册地址端口不一致引起歧义
         pjsip_cfg()->endpt.allow_port_in_fromto_hdr = PJ_TRUE;
 
-        // 启动传输层：本地端口使用 1xxxx 随机端口（绑定失败时换新端口重试）
+        // 启动传输层：优先使用用户配置的端口，失败时随机重试
+        auto& cfg = AppConfig::instance();
         auto createTransport = [this](pjsip_transport_type_e type, const char* typeName,
+                                      int configuredPort,
                                       pjsua2::TransportId& outId, int& outPort) -> bool {
+            int startPort = configuredPort > 0 ? configuredPort : randomSipPort();
             for (int attempt = 0; attempt < 10; ++attempt) {
-                pjsua2::TransportConfig cfg;
-                cfg.port = static_cast<unsigned>(randomSipPort());
+                pjsua2::TransportConfig tcfg;
+                tcfg.port = static_cast<unsigned>(startPort + attempt);
                 try {
-                    outId = m_endpoint->transportCreate(type, cfg);
-                    outPort = static_cast<int>(cfg.port);
+                    outId = m_endpoint->transportCreate(type, tcfg);
+                    outPort = static_cast<int>(tcfg.port);
                     LOG_INFO(QString("%1 transport created on local port %2")
                              .arg(typeName).arg(outPort));
                     return true;
                 } catch (const pjsua2::Error& err) {
                     LOG_WARNING(QString("Failed to bind %1 transport on port %2: %3, retrying")
-                                .arg(typeName).arg(cfg.port)
+                                .arg(typeName).arg(tcfg.port)
                                 .arg(QString::fromStdString(err.reason)));
                 }
             }
             return false;
         };
 
-        if (!createTransport(PJSIP_TRANSPORT_UDP, "UDP", m_udpTransportId, m_udpPort) ||
-            !createTransport(PJSIP_TRANSPORT_TCP, "TCP", m_tcpTransportId, m_tcpPort)) {
+        if (!createTransport(PJSIP_TRANSPORT_UDP, "UDP", cfg.sipUdpPort(), m_udpTransportId, m_udpPort) ||
+            !createTransport(PJSIP_TRANSPORT_TCP, "TCP", cfg.sipTcpPort(), m_tcpTransportId, m_tcpPort)) {
             LOG_ERROR("Failed to create SIP transport with random port");
             return false;
         }

@@ -8,8 +8,8 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 16
-        spacing: 12
+        anchors.margins: 24
+        spacing: 16
 
         // 标题和清空按钮
         RowLayout {
@@ -18,18 +18,27 @@ Item {
 
             Label {
                 text: "Call History"
-                font.pixelSize: 24
+                font.pixelSize: 22
                 font.bold: true
+                color: "#2C3E50"
             }
 
             Item { Layout.fillWidth: true }
 
             Button {
-                text: "Clear"
+                text: "Clear All"
                 flat: true
                 visible: historyList.count > 0
+                Material.foreground: "#E74C3C"
+                font.pixelSize: 13
                 onClicked: callHistoryModel.clear()
             }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            height: 1
+            color: "#DDE2E6"
         }
 
         // 通话记录列表
@@ -39,13 +48,15 @@ Item {
             Layout.fillHeight: true
             clip: true
             model: callHistoryModel
-            spacing: 2
+            spacing: 4
 
             delegate: Rectangle {
                 width: historyList.width
-                height: 64
-                color: mouseArea.containsMouse ? "#F0F0F0" : "white"
+                height: 60
+                color: mouseArea.containsMouse ? "#F5F7FA" : "#FFFFFF"
                 radius: 8
+                border.color: "#E8ECF0"
+                border.width: 1
 
                 RowLayout {
                     anchors.fill: parent
@@ -53,23 +64,39 @@ Item {
                     anchors.rightMargin: 16
                     spacing: 12
 
-                    // 方向图标
-                    Label {
-                        text: {
-                            switch (direction) {
-                            case "incoming": return "\u2193"  // 来电
-                            case "outgoing": return "\u2191"  // 外呼
-                            case "missed":   return "\u2715"  // 未接
-                            default: return "?"
-                            }
-                        }
-                        font.pixelSize: 18
+                    // 方向图标（圆形背景）
+                    Rectangle {
+                        Layout.preferredWidth: 36
+                        Layout.preferredHeight: 36
+                        radius: 18
                         color: {
                             switch (direction) {
-                            case "incoming": return "#2ECC71"
-                            case "outgoing": return "#3498DB"
-                            case "missed":   return "#E74C3C"
-                            default: return "#95A5A6"
+                            case "incoming": return "#E8F8F0"
+                            case "outgoing": return "#EBF5FB"
+                            case "missed":   return "#FDEDEC"
+                            default: return "#F0F0F0"
+                            }
+                        }
+
+                        Label {
+                            anchors.centerIn: parent
+                            text: {
+                                switch (direction) {
+                                case "incoming": return "\u2193"
+                                case "outgoing": return "\u2191"
+                                case "missed":   return "\u2715"
+                                default: return "?"
+                                }
+                            }
+                            font.pixelSize: 16
+                            font.bold: true
+                            color: {
+                                switch (direction) {
+                                case "incoming": return "#2ECC71"
+                                case "outgoing": return "#14B8A6"
+                                case "missed":   return "#E74C3C"
+                                default: return "#95A5A6"
+                                }
                             }
                         }
                     }
@@ -81,18 +108,19 @@ Item {
 
                         Label {
                             text: name
-                            font.pixelSize: 15
+                            font.pixelSize: 14
                             font.bold: true
+                            color: "#2C3E50"
                             elide: Text.ElideRight
                         }
 
                         Label {
                             text: {
                                 var dateStr = timestamp.toLocaleString(Qt.locale(), "MM-dd hh:mm")
-                                return number + "  " + dateStr
+                                return number + "  \u00B7  " + dateStr
                             }
                             font.pixelSize: 12
-                            color: "#7F8C8D"
+                            color: "#78848D"
                         }
                     }
 
@@ -100,16 +128,18 @@ Item {
                     Label {
                         text: durationText
                         font.pixelSize: 13
-                        color: direction === "missed" ? "#E74C3C" : "#7F8C8D"
+                        font.weight: Font.DemiBold
+                        color: direction === "missed" ? "#E74C3C" : "#78848D"
                     }
 
                     // 回拨按钮
                     RoundButton {
-                        Layout.preferredWidth: 40
-                        Layout.preferredHeight: 40
+                        Layout.preferredWidth: 36
+                        Layout.preferredHeight: 36
                         text: "\u260E"
                         font.pixelSize: 14
-                        Material.background: Material.Green
+                        Material.background: "#14B8A6"
+                        Material.foreground: "white"
 
                         onClicked: {
                             callManager.makeCall(number)
@@ -125,13 +155,25 @@ Item {
             }
 
             // 空状态
-            Label {
+            ColumnLayout {
                 anchors.centerIn: parent
-                text: "No call history"
-                font.pixelSize: 16
-                color: "#95A5A6"
-                visible: historyList.count === 0
+                spacing: 8
+
+                Label {
+                    text: "\uD83D\uDCDE"
+                    font.pixelSize: 48
+                    Layout.alignment: Qt.AlignHCenter
+                    opacity: 0.3
+                }
+
+                Label {
+                    text: "No call history"
+                    font.pixelSize: 15
+                    color: "#95A5A6"
+                    Layout.alignment: Qt.AlignHCenter
+                }
             }
+            visible: historyList.count === 0
         }
     }
 }

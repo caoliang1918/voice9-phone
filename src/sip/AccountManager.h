@@ -128,6 +128,11 @@ signals:
      * @brief 任一账号注册状态变化（Application 汇总状态用）
      */
     void accountRegStateChanged();
+    
+    /**
+     * @brief 任一账号信息变化（用于刷新顶部状态栏显示）
+     */
+    void accountInfoChanged();
 
 private:
     explicit AccountManager(QObject* parent = nullptr);

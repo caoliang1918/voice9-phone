@@ -21,8 +21,8 @@ Item {
     GridLayout {
         id: grid
         columns: 3
-        rowSpacing: 8
-        columnSpacing: 8
+        rowSpacing: 10
+        columnSpacing: 10
 
         NumpadButton { text: "1"; subText: "";   onClicked: numberPad.digitPressed("1") }
         NumpadButton { text: "2"; subText: "ABC"; onClicked: numberPad.digitPressed("2") }
@@ -65,15 +65,15 @@ Item {
                 font.pixelSize: 9
                 horizontalAlignment: Text.AlignHCenter
                 Layout.alignment: Qt.AlignHCenter
-                color: "#7F8C8D"
+                color: "#78848D"
                 visible: subText !== ""
             }
         }
 
         background: Rectangle {
             radius: numberPad.buttonSize / 2
-            color: parent.pressed ? "#E0E0E0" : (parent.hovered ? "#F0F0F0" : "#F5F5F5")
-            border.color: "#BDC3C7"
+            color: parent.pressed ? "#E8ECF0" : (parent.hovered ? "#F0F3F5" : "#F5F7FA")
+            border.color: "#DDE2E6"
             border.width: 1
         }
     }

@@ -11,14 +11,11 @@ Item {
     // 呼叫失败提示
     property string errorText: ""
 
-    // 拨号盘按键音：点数字键时播 DTMF 音（与通话中按键一致）；
-    // 手动键盘输入不走 NumberPad 的 digitPressed，自然不会响
+    // 拨号盘按键音
     Repeater {
         id: dialTones
         model: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#"]
 
-        // Qt 6 的 Repeater 代理必须是 Item 类型，SoundEffect 不是 Item，
-        // 需用 Item 包裹，否则代理创建失败、count=0 导致按键时异常
         Item {
             property string key: modelData
 
@@ -31,8 +28,6 @@ Item {
                 volume: 0.6
             }
 
-            // source 不能在绑定中直接拼 key：绑定求值时 key 可能尚未初始化，
-            // 在完成构造后命令式设置更可靠
             Component.onCompleted: {
                 var k = key
                 effect.source = "qrc:/sounds/dtmf/dtmf_" + (k === "*" ? "star"
@@ -67,15 +62,14 @@ Item {
 
     ColumnLayout {
         anchors.centerIn: parent
-        spacing: 20
+        spacing: 24
 
         // 号码显示（无框大字体，手机拨号盘风格）
         TextField {
             id: numberField
-            Layout.preferredWidth: 320
+            Layout.preferredWidth: 340
             Layout.alignment: Qt.AlignHCenter
             text: ""
-            // 号码过长时自动缩小字号，避免截断
             font.pixelSize: text.length > 16 ? 24 : (text.length > 12 ? 28 : 34)
             font.weight: Font.Medium
             font.letterSpacing: 1
@@ -89,21 +83,18 @@ Item {
             background: Rectangle {
                 color: "transparent"
                 height: 56
-                // 底部细线，聚焦时高亮
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     height: numberField.activeFocus ? 2 : 1
-                    color: numberField.activeFocus ? Material.accent : "#DDE2E6"
+                    color: numberField.activeFocus ? "#14B8A6" : "#DDE2E6"
 
                     Behavior on color { ColorAnimation { duration: 120 } }
                     Behavior on height { PropertyAnimation { duration: 120 } }
                 }
             }
         }
-
-        // 默认外呼账号在顶部状态栏（左上角）切换，拨号盘不再单独提供下拉
 
         // 数字键盘
         NumberPad {
@@ -125,6 +116,8 @@ Item {
                 text: "\u232B"
                 font.pixelSize: 20
                 visible: numberField.text.length > 0
+                Material.background: "#F0F3F5"
+                Material.foreground: "#78848D"
                 onClicked: {
                     if (numberField.text.length > 0) {
                         numberField.text = numberField.text.slice(0, -1)
@@ -144,8 +137,8 @@ Item {
                     width: 64
                     height: 64
                     radius: 32
-                    color: "#4CAF50"
-                    opacity: 0.3
+                    color: "#2ECC71"
+                    opacity: 0.25
                     visible: callButtonBg.visible
                 }
 
@@ -156,7 +149,7 @@ Item {
                     width: 64
                     height: 64
                     radius: 32
-                    color: callButtonMouse.pressed ? "#388E3C" : (callButtonMouse.containsMouse ? "#66BB6A" : "#4CAF50")
+                    color: callButtonMouse.pressed ? "#27AE60" : (callButtonMouse.containsMouse ? "#3DDC84" : "#2ECC71")
                     visible: numberField.text.length > 0
 
                     Behavior on color { ColorAnimation { duration: 150 } }
@@ -179,7 +172,6 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         if (numberField.text.length > 0) {
-                            // 默认外呼账号由顶部状态栏切换，这里不传 accountId 走默认
                             callManager.makeCall(numberField.text, false)
                         }
                     }
@@ -203,7 +195,7 @@ Item {
         width: Math.min(errorLabel.implicitWidth + 32, parent.width - 40)
         height: 36
         radius: 18
-        color: "#D32F2F"
+        color: "#E74C3C"
         visible: dialerView.errorText !== ""
         opacity: visible ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 250 } }

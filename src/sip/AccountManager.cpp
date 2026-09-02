@@ -143,6 +143,8 @@ QString AccountManager::addAccount(const QString& server,
                                  {AccountIdRole, UsernameRole, DisplayNameRole,
                                   ServerRole, TransportRole, SipUriRole, IsDefaultRole});
             }
+            // 通知顶部状态栏刷新显示
+            emit accountInfoChanged();
         });
         m_accounts.append(acc);
         endInsertRows();
@@ -274,6 +276,8 @@ bool AccountManager::editAccount(const QString& oldAccountId,
                                  {AccountIdRole, UsernameRole, PasswordRole, DisplayNameRole,
                                   ServerRole, TransportRole, SipUriRole, IsDefaultRole});
             }
+            // 通知顶部状态栏刷新显示
+            emit accountInfoChanged();
         });
 
         beginInsertRows(QModelIndex(), row, row);

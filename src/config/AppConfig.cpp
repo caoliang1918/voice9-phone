@@ -135,6 +135,116 @@ void AppConfig::setEnableH264(bool enabled)
     }
 }
 
+// ─── 网络 ────────────────────────────────────────────────────────────────────
+
+void AppConfig::setDtmfMethod(const QString& method)
+{
+    if (m_dtmfMethod != method) {
+        m_dtmfMethod = method;
+        emit dtmfMethodChanged();
+        save();
+    }
+}
+
+void AppConfig::setAllowIPv6(bool allow)
+{
+    if (m_allowIPv6 != allow) {
+        m_allowIPv6 = allow;
+        emit allowIPv6Changed();
+        save();
+    }
+}
+
+void AppConfig::setDownloadBandwidth(int kbps)
+{
+    if (m_downloadBandwidth != kbps) {
+        m_downloadBandwidth = kbps;
+        emit downloadBandwidthChanged();
+        save();
+    }
+}
+
+void AppConfig::setUploadBandwidth(int kbps)
+{
+    if (m_uploadBandwidth != kbps) {
+        m_uploadBandwidth = kbps;
+        emit uploadBandwidthChanged();
+        save();
+    }
+}
+
+void AppConfig::setAdaptiveRateControl(bool enable)
+{
+    if (m_adaptiveRateControl != enable) {
+        m_adaptiveRateControl = enable;
+        emit adaptiveRateControlChanged();
+        save();
+    }
+}
+
+void AppConfig::setPresenceRlsUri(const QString& uri)
+{
+    if (m_presenceRlsUri != uri) {
+        m_presenceRlsUri = uri;
+        emit presenceRlsUriChanged();
+        save();
+    }
+}
+
+void AppConfig::setSipUdpPort(int port)
+{
+    if (m_sipUdpPort != port) {
+        m_sipUdpPort = port;
+        emit sipUdpPortChanged();
+        save();
+    }
+}
+
+void AppConfig::setSipTcpPort(int port)
+{
+    if (m_sipTcpPort != port) {
+        m_sipTcpPort = port;
+        emit sipTcpPortChanged();
+        save();
+    }
+}
+
+void AppConfig::setAudioRtpPort(int port)
+{
+    if (m_audioRtpPort != port) {
+        m_audioRtpPort = port;
+        emit audioRtpPortChanged();
+        save();
+    }
+}
+
+void AppConfig::setVideoRtpPort(int port)
+{
+    if (m_videoRtpPort != port) {
+        m_videoRtpPort = port;
+        emit videoRtpPortChanged();
+        save();
+    }
+}
+
+void AppConfig::setMediaEncryption(const QString& encryption)
+{
+    if (m_mediaEncryption != encryption) {
+        m_mediaEncryption = encryption;
+        emit mediaEncryptionChanged();
+        save();
+    }
+}
+
+void AppConfig::setEncryptionMandatory(bool mandatory)
+{
+    if (m_encryptionMandatory != mandatory) {
+        m_encryptionMandatory = mandatory;
+        emit encryptionMandatoryChanged();
+        save();
+    }
+}
+
 // ─── 多账号存取 ──────────────────────────────────────────────────────────────
 
 QList<AppConfig::SipAccountEntry> AppConfig::sipAccounts() const
@@ -189,6 +299,22 @@ void AppConfig::save()
 
     obj["enableG729"] = m_enableG729;
     obj["enableH264"] = m_enableH264;
+
+    // 网络
+    obj["dtmfMethod"] = m_dtmfMethod;
+    obj["allowIPv6"] = m_allowIPv6;
+    obj["downloadBandwidth"] = m_downloadBandwidth;
+    obj["uploadBandwidth"] = m_uploadBandwidth;
+    obj["adaptiveRateControl"] = m_adaptiveRateControl;
+    obj["presenceRlsUri"] = m_presenceRlsUri;
+    obj["sipUdpPort"] = m_sipUdpPort;
+    obj["sipTcpPort"] = m_sipTcpPort;
+    obj["audioRtpPort"] = m_audioRtpPort;
+    obj["videoRtpPort"] = m_videoRtpPort;
+
+    // 媒体加密
+    obj["mediaEncryption"] = m_mediaEncryption;
+    obj["encryptionMandatory"] = m_encryptionMandatory;
 
     QJsonDocument doc(obj);
     QString path = configFilePath();
@@ -286,6 +412,21 @@ void AppConfig::load()
     m_enableG729 = obj["enableG729"].toBool(true);
     m_enableH264 = obj["enableH264"].toBool(true);
 
+    m_dtmfMethod = obj["dtmfMethod"].toString("RFC2833");
+    m_allowIPv6 = obj["allowIPv6"].toBool(false);
+    m_downloadBandwidth = obj["downloadBandwidth"].toInt(0);
+    m_uploadBandwidth = obj["uploadBandwidth"].toInt(0);
+    m_adaptiveRateControl = obj["adaptiveRateControl"].toBool(true);
+    m_presenceRlsUri = obj["presenceRlsUri"].toString();
+    m_sipUdpPort = obj["sipUdpPort"].toInt(0);
+    m_sipTcpPort = obj["sipTcpPort"].toInt(0);
+    m_audioRtpPort = obj["audioRtpPort"].toInt(0);
+    m_videoRtpPort = obj["videoRtpPort"].toInt(0);
+
+    // 媒体加密
+    m_mediaEncryption = obj["mediaEncryption"].toString("None");
+    m_encryptionMandatory = obj["encryptionMandatory"].toBool(false);
+
     LOG_INFO("Configuration loaded from " + path);
 
     // 通知所有属性变更
@@ -301,6 +442,18 @@ void AppConfig::load()
     emit videoCaptureDeviceChanged();
     emit enableG729Changed();
     emit enableH264Changed();
+    emit dtmfMethodChanged();
+    emit allowIPv6Changed();
+    emit downloadBandwidthChanged();
+    emit uploadBandwidthChanged();
+    emit adaptiveRateControlChanged();
+    emit presenceRlsUriChanged();
+    emit sipUdpPortChanged();
+    emit sipTcpPortChanged();
+    emit audioRtpPortChanged();
+    emit videoRtpPortChanged();
+    emit mediaEncryptionChanged();
+    emit encryptionMandatoryChanged();
 }
 
 QString AppConfig::configFilePath() const
