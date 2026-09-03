@@ -1,9 +1,11 @@
 #include <QApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QQuickWindow>
 #include <QIcon>
 
 #include "app/Application.h"
+#include "ui/TrayManager.h"
 #include "utils/Logger.h"
 
 int main(int argc, char *argv[])
@@ -20,6 +22,9 @@ int main(int argc, char *argv[])
 
     // 设置 Material 风格
     QQuickStyle::setStyle("Material");
+
+    // 关闭窗口不退出，由系统托盘管理生命周期
+    app.setQuitOnLastWindowClosed(false);
 
     // 初始化应用（日志、配置、PJSIP 协议栈、SIP 注册）
     Application& application = Application::instance();
@@ -41,6 +46,22 @@ int main(int argc, char *argv[])
     }, Qt::QueuedConnection);
 
     engine.loadFromModule("Voice9Phone", "App");
+
+    // 将主窗口交给托盘管理器（关闭拦截在 QML 侧处理）
+    QObject* rootObject = engine.rootObjects().first();
+    if (QQuickWindow* mainWindow = qobject_cast<QQuickWindow*>(rootObject)) {
+        application.trayManager()->setMainWindow(mainWindow);
+
+        // macOS: 点击 Dock 图标时应用变为 Active，重新显示隐藏的窗口
+        QObject::connect(&app, &QGuiApplication::applicationStateChanged,
+                         [mainWindow](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive && !mainWindow->isVisible()) {
+                mainWindow->show();
+                mainWindow->raise();
+                mainWindow->requestActivate();
+            }
+        });
+    }
 
     return app.exec();
 }

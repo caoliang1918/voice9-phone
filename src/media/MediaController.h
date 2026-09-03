@@ -33,7 +33,7 @@ public:
     bool videoMuted() const { return m_videoMuted; }
     void setVideoMuted(bool muted);
 
-    bool onHold() const { return m_onHold; }
+    bool onHold() const;
     void setOnHold(bool hold);
 
     /**
@@ -66,5 +66,4 @@ private:
     bool m_audioMuted = false;
     bool m_speakerMuted = false;
     bool m_videoMuted = false;
-    bool m_onHold = false;
 };

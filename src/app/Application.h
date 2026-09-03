@@ -14,6 +14,7 @@
 #include "config/AppConfig.h"
 
 class ApiServer;
+class TrayManager;
 
 /**
  * @brief 应用主类
@@ -48,6 +49,11 @@ public:
     void registerQmlTypes(QQmlApplicationEngine& engine);
 
     /**
+     * @brief 获取系统托盘管理器
+     */
+    TrayManager* trayManager() const;
+
+    /**
      * @brief 重新注册当前配置的 SIP 账号（兼容旧接口：默认账号）
      */
     Q_INVOKABLE void registerSipAccount();
@@ -70,6 +76,7 @@ signals:
 private:
     void setupConnections();
 
-    std::unique_ptr<ApiServer> m_apiServer;
+    std::unique_ptr<ApiServer>   m_apiServer;
+    std::unique_ptr<TrayManager>  m_trayManager;
     bool m_initialized = false;
 };

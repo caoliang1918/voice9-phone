@@ -139,6 +139,7 @@ set(SOURCES
     src/net/ApiServer.cpp
     src/utils/Logger.cpp
     src/utils/StorageManager.cpp
+    src/ui/TrayManager.cpp
     src/ui/models/CallHistoryModel.cpp
     src/ui/models/ContactsModel.cpp
 )
@@ -157,6 +158,7 @@ set(HEADERS
     src/net/ApiServer.h
     src/utils/Logger.h
     src/utils/StorageManager.h
+    src/ui/TrayManager.h
     src/ui/models/CallHistoryModel.h
     src/ui/models/ContactsModel.h
 )

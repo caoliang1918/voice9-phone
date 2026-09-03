@@ -261,12 +261,17 @@ QVariantMap SipCall::audioStats()
 void SipCall::holdCall()
 {
     try {
-        pjsua2::CallOpParam prm;
-
-        this->setHold(prm);
+        // 使用 C API pjsua_call_set_hold() 而非 pjsua2::Call::setHold()，
+        // 确保 PJSIP 内部的 local_hold 状态被正确设置，
+        // 后续 pjsua_call_reinvite(PJSUA_CALL_UNHOLD) 才能正确解除保持。
+        pj_status_t status = pjsua_call_set_hold(this->getId(), NULL);
+        if (status != PJ_SUCCESS) {
+            LOG_ERROR("pjsua_call_set_hold failed, status=" +
+                      QString::number(status));
+            return;
+        }
         setCallState(CallState::OnHold);
-
-        LOG_INFO("Call put on hold");
+        LOG_INFO("Call put on hold (local_hold set)");
 
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to hold call: " + QString::fromStdString(err.reason));
@@ -276,12 +281,19 @@ void SipCall::holdCall()
 void SipCall::resumeCall()
 {
     try {
-        pjsua2::CallOpParam prm;
-
-        this->reinvite(prm);
+        // pjsua2::Call::reinvite() 不传 PJSUA_CALL_UNHOLD 标志，
+        // 发送的 SDP 仍为 recvonly（hold 时的方向），对方无法感知恢复。
+        // 必须用 C API 显式传 PJSUA_CALL_UNHOLD，才会发送 sendrecv SDP，
+        // 完成 unhold 信令协商。
+        pj_status_t status = pjsua_call_reinvite(this->getId(),
+                                                  PJSUA_CALL_UNHOLD, NULL);
+        if (status != PJ_SUCCESS) {
+            LOG_ERROR("pjsua_call_reinvite(UNHOLD) failed, status=" +
+                      QString::number(status));
+            return;
+        }
         setCallState(CallState::Connected);
-
-        LOG_INFO("Call resumed from hold");
+        LOG_INFO("Call resumed from hold (sendrecv restored)");
 
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to resume call: " + QString::fromStdString(err.reason));
@@ -421,7 +433,11 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
         break;
 
     case PJSIP_INV_STATE_CONFIRMED:
-        setCallState(CallState::Connected);
+        // hold/unhold 的 re-INVITE 完成后也会触发 CONFIRMED，
+        // 不要覆盖 OnHold 状态；只有从非 OnHold 状态进入时才设为 Connected
+        if (m_callState != CallState::OnHold) {
+            setCallState(CallState::Connected);
+        }
         startDurationTimer();
         cancelAutoAnswer();
         break;

@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "net/ApiServer.h"
+#include "ui/TrayManager.h"
 #include "utils/Logger.h"
 #include "utils/StorageManager.h"
 #include "ui/models/CallHistoryModel.h"
@@ -72,6 +73,9 @@ bool Application::initialize()
                     " may be occupied");
     }
 
+    // 8. 初始化系统托盘管理器
+    m_trayManager = std::make_unique<TrayManager>(this);
+
     m_initialized = true;
     LOG_INFO("Application initialized successfully");
 
@@ -91,6 +95,7 @@ void Application::registerQmlTypes(QQmlApplicationEngine& engine)
     engine.rootContext()->setContextProperty("audioDeviceManager", &AudioDeviceManager::instance());
     engine.rootContext()->setContextProperty("videoDeviceManager", &VideoDeviceManager::instance());
     engine.rootContext()->setContextProperty("mediaController", &MediaController::instance());
+    engine.rootContext()->setContextProperty("trayManager", m_trayManager.get());
 
     // 注册模型
     auto* historyModel = new CallHistoryModel(this);
@@ -151,6 +156,11 @@ QString Application::sipRegStateText() const
 
 void Application::setupConnections()
 {
+    // 托盘退出 → 清理 SIP 后退出
+    QObject::connect(m_trayManager.get(), &TrayManager::quitRequested, [this]() {
+        LOG_INFO("Quit requested from tray, shutting down...");
+    });
+
     // 任一账号注册状态变化 → 汇总属性刷新（account 属性指向默认账号，一并通知）
     QObject::connect(&AccountManager::instance(), &AccountManager::accountRegStateChanged,
                      [this]() {
@@ -183,4 +193,9 @@ void Application::setupConnections()
             AppConfig::instance().enableH264()
         );
     });
+}
+
+TrayManager* Application::trayManager() const
+{
+    return m_trayManager.get();
 }

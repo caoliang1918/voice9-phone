@@ -598,7 +598,7 @@ Rectangle {
                         }
                     }
 
-                    // 保持
+                    // 保持（参考 Linphone：正常=深色底+暂停图标，保持中=浅色底+播放图标）
                     Column {
                         spacing: 8
                         Item {
@@ -607,9 +607,10 @@ Rectangle {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 28
-                                color: mediaController.onHold ? "#F39C12" : "#A0AEC0"
+                                color: mediaController.onHold ? "#A0AEC0" : "#3A4A5A"
                             }
                             Canvas {
+                                id: holdIconCanvas
                                 anchors.centerIn: parent
                                 width: 24
                                 height: 24
@@ -617,8 +618,26 @@ Rectangle {
                                     var ctx = getContext("2d")
                                     ctx.reset()
                                     ctx.fillStyle = "#FFFFFF"
-                                    ctx.fillRect(7, 5, 3, 14)
-                                    ctx.fillRect(14, 5, 3, 14)
+                                    if (mediaController.onHold) {
+                                        // 播放三角 ▶（表示恢复通话）
+                                        ctx.beginPath()
+                                        ctx.moveTo(8, 5)
+                                        ctx.lineTo(8, 19)
+                                        ctx.lineTo(19, 12)
+                                        ctx.closePath()
+                                        ctx.fill()
+                                    } else {
+                                        // 暂停双竖线 ||
+                                        ctx.fillRect(7, 5, 3, 14)
+                                        ctx.fillRect(14, 5, 3, 14)
+                                    }
+                                }
+                                // Canvas 不会自动响应属性变化，需手动触发重绘
+                                Connections {
+                                    target: mediaController
+                                    function onOnHoldChanged() {
+                                        holdIconCanvas.requestPaint()
+                                    }
                                 }
                             }
                             MouseArea {

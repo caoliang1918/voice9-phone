@@ -22,6 +22,13 @@ bool SipAccount::configure(const QString& server,
                            const QString& transport,
                            const QString& displayName)
 {
+    // 有活跃通话时禁止重新配置账号，避免 shutdown() 销毁 PJSIP 账号导致 onIncomingCall 回调丢失
+    if (CallManager::instance().hasActiveCall()) {
+        LOG_WARNING("SipAccount::configure() skipped: active call in progress");
+        return false;
+    }
+
+    LOG_INFO("SipAccount::configure() called for: " + username + "@" + server);
     m_server = server;
     m_username = username;
     m_displayName = displayName.trimmed();
@@ -41,18 +48,21 @@ bool SipAccount::configure(const QString& server,
     try {
         // 若已有账号（重新注册场景），先注销并销毁，避免 pjsua_acc_add 断言失败
         if (this->isValid()) {
+            LOG_INFO("SipAccount::configure() - shutting down existing account: " + m_sipUri);
             try {
                 this->setRegistration(false);
             } catch (...) {}
+            // shutdown() 会销毁 PJSIP 账号，pending INVITE 事务可能在此窗口期丢失 onIncomingCall 回调
             this->shutdown();
+            LOG_INFO("SipAccount::configure() - shutdown complete, will create new account");
         }
 
         pjsua2::AccountConfig accConfig;
 
-        // 构建 SIP URI: sip:username@host:port（保留端口，便于日志/状态栏显示）
+        // 构建 SIP URI（仅用于日志/状态栏显示）
         m_sipUri = QString("sip:%1@%2:%3").arg(username, host).arg(port);
-        // 配置了显示名称时，账号标识为 "名称" <sip:...>（参考 Linphone），
-        // 对方来电显示/通话记录会展示该名称；为空时直接用裸 URI，兼容性最好
+        
+        // 账号 ID URI 使用完整格式（带域名），确保注册正常
         if (!displayName.trimmed().isEmpty()) {
             accConfig.idUri = QString("\"%1\" <%2>")
                                   .arg(displayName.trimmed(), m_sipUri)
@@ -61,8 +71,6 @@ bool SipAccount::configure(const QString& server,
             accConfig.idUri = m_sipUri.toStdString();
         }
         emit sipUriChanged();
-        // sipUri 刚赋值，需要再触发一次账号信息变更：
-        // 开头那次 emit 时 m_sipUri 还是旧值，模型刷新读不到新 URI
         emit accountInfoChanged();
 
         // 构建注册服务器 URI，同时确定要绑定的传输层
@@ -143,7 +151,7 @@ bool SipAccount::configure(const QString& server,
         this->create(accConfig);
 
         setRegState(RegState::Registering);
-        LOG_INFO("SIP account configured: " + m_sipUri + " -> " + registrarUri);
+        LOG_INFO("SIP account configured and created: " + m_sipUri + " -> " + registrarUri);
 
         return true;
 
@@ -202,7 +210,8 @@ void SipAccount::onRegState(pjsua2::OnRegStateParam& prm)
 
 void SipAccount::onIncomingCall(pjsua2::OnIncomingCallParam& prm)
 {
-    LOG_INFO("Incoming call received, callId: " + QString::number(prm.callId));
+    LOG_INFO("SipAccount::onIncomingCall() fired! callId=" + QString::number(prm.callId) +
+             " for account: " + m_sipUri);
 
     // 解析 Kamailio 透传的自定义头 V9-CALL-ID（用于录音文件命名）
     QString v9CallId = SipEndpoint::headerValueFromRxData(prm.rdata.pjRxData, "V9-CALL-ID");

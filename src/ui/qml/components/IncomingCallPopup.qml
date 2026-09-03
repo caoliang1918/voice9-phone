@@ -10,12 +10,14 @@ import QtMultimedia
 // 独立于主窗口，主窗口最小化或未打开时也能提示来电。
 Window {
     id: popupWindow
-    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    // Qt.Window + FramelessWindowHint 组合使 macOS 正确渲染圆角；
+    // WindowStaysOnTopHint 保证弹窗始终在最上层
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     width: 360
     height: 180
     x: Screen.desktopAvailableWidth - width - 16
-    y: Screen.desktopAvailableHeight - height - 16
+    y: Screen.desktopAvailableHeight - height - 8
 
     // 来电铃声：振铃时循环播放，接听/挂断/对方取消后立即停止
     SoundEffect {
@@ -54,7 +56,7 @@ Window {
         radius: 12
         color: "#FFFFFF"
 
-        // 左上角绿色三角
+        // 左上角绿色三角（左上角改为圆弧，与卡片 radius:12 匹配）
         Canvas {
             anchors.left: parent.left
             anchors.top: parent.top
@@ -66,9 +68,13 @@ Window {
                 ctx.reset()
                 ctx.fillStyle = "#2ECC71"
                 ctx.beginPath()
-                ctx.moveTo(0, 0)
+                // 从顶部 (12,0) 开始，沿圆弧到左侧 (0,12)，再到右下角 (0,36)、(36,0)
+                ctx.moveTo(12, 0)
                 ctx.lineTo(36, 0)
                 ctx.lineTo(0, 36)
+                ctx.lineTo(0, 12)
+                // 左上角圆弧：圆心(12,12)，半径12，从 180° 到 270°
+                ctx.arc(12, 12, 12, Math.PI, 1.5 * Math.PI)
                 ctx.closePath()
                 ctx.fill()
 

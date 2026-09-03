@@ -13,6 +13,12 @@ ApplicationWindow {
     visible: true
     title: "Voice9 Phone"
 
+    // 关闭窗口时隐藏而非退出，程序继续在后台运行（类似 Linphone）
+    onClosing: function(close) {
+        close.accepted = false
+        mainWindow.hide()
+    }
+
     Material.theme: Material.Light
     Material.accent: "#14B8A6"
 
