@@ -304,7 +304,12 @@ Rectangle {
                     text: {
                         var num = callManager.remoteNumber
                         if (num === "") return ""
-                        return "sip:" + num + "@" + appConfig.sipServer
+                        // 从默认账号 ID（username@server:port）中提取 server:port
+                        var defaultId = accountManager.defaultAccountId
+                        var server = defaultId.indexOf('@') >= 0
+                                   ? defaultId.substring(defaultId.indexOf('@') + 1)
+                                   : ""
+                        return "sip:" + num + "@" + server
                     }
                     font.pixelSize: 13
                     color: "#9AA4AF"

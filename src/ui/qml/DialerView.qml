@@ -80,6 +80,12 @@ Item {
             selectByMouse: true
             inputMethodHints: Qt.ImhDigitsOnly
 
+            Keys.onReturnPressed: {
+                if (numberField.text.length > 0 && !callManager.hasActiveCall) {
+                    callManager.makeCall(numberField.text, false)
+                }
+            }
+
             background: Rectangle {
                 color: "transparent"
                 height: 56

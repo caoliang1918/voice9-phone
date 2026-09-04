@@ -328,6 +328,9 @@ void SipEndpoint::configureCodecs(bool enableG729, bool enableH264)
                 priority = 170;                      // G.711a 通用保底
             } else if (id.find("H264") != std::string::npos) {
                 priority = enableH264 ? 255 : 0;     // 视频编解码器
+            } else if (id.find("telephone-event") != std::string::npos ||
+                       id.find("telephone_event") != std::string::npos) {
+                priority = 250;                      // RFC2833 DTMF 必须启用
             }
             // Speex、iLBC、GSM 等保持 0（禁用）
 

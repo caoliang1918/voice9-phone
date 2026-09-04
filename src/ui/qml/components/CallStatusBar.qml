@@ -161,9 +161,13 @@ Rectangle {
             visible: callManager.hasActiveCall
         }
 
-        // 当前注册账号
+        // 当前默认账号 SIP URI
         Label {
-            text: app.account && app.account.sipUri !== "" ? app.account.sipUri : "Not configured"
+            text: {
+                var id = accountManager.defaultAccountId
+                if (id === "") return "Not configured"
+                return "sip:" + id
+            }
             font.pixelSize: 12
             color: "#78848D"
         }

@@ -384,30 +384,27 @@ void SipCall::muteVideo(bool mute)
 void SipCall::sendDtmf(const QString& digits)
 {
     try {
-        // 使用配置的 DTMF 发送方式（RFC2833 或 SIP INFO）
-        const QString& method = AppConfig::instance().dtmfMethod();
-        pjsua_dtmf_method dtmfType = PJSUA_DTMF_METHOD_RFC2833;
-        if (method == "SIP_INFO") {
-            dtmfType = PJSUA_DTMF_METHOD_SIP_INFO;
-        }
-
-        // 构建 pjsua_call_send_dtmf_param
-        pjsua_call_send_dtmf_param param;
-        pjsua_call_send_dtmf_param_default(&param);
-        param.method = dtmfType;
-        param.digits = pj_str((char*)digits.toUtf8().data());
-        param.duration = PJSUA_CALL_SEND_DTMF_DURATION_DEFAULT; // 160ms
-
-        // 调用 C API 发送 DTMF
-        pj_status_t status = pjsua_call_send_dtmf(this->getId(), &param);
-        if (status == PJ_SUCCESS) {
-            LOG_INFO("DTMF sent via " + method + ": " + digits);
-        } else {
-            LOG_ERROR("Failed to send DTMF via " + method + ", status=" + QString::number(status));
-        }
+        // 优先使用 pjsua2 封装的 sendDtmf()，内部自动处理 call ID 映射
+        pjsua2::CallSendDtmfParam prm;
+        prm.method = PJSUA_DTMF_METHOD_RFC2833;
+        prm.digits = digits.toStdString();
+        pjsua2::Call::sendDtmf(prm);
+        LOG_INFO("DTMF sent via RFC2833: " + digits);
 
     } catch (const pjsua2::Error& err) {
-        LOG_ERROR("Failed to send DTMF: " + QString::fromStdString(err.reason));
+        // RFC2833 失败时 fallback 到 SIP INFO
+        LOG_WARNING("RFC2833 DTMF failed: " + QString::fromStdString(err.reason)
+                    + ", fallback to SIP_INFO");
+        try {
+            pjsua2::CallSendDtmfParam prm;
+            prm.method = PJSUA_DTMF_METHOD_SIP_INFO;
+            prm.digits = digits.toStdString();
+            pjsua2::Call::sendDtmf(prm);
+            LOG_INFO("DTMF sent via SIP_INFO: " + digits);
+        } catch (const pjsua2::Error& err2) {
+            LOG_ERROR("Failed to send DTMF via SIP_INFO: "
+                      + QString::fromStdString(err2.reason));
+        }
     }
 }
 
