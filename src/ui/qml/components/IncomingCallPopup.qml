@@ -17,7 +17,7 @@ Window {
     width: 360
     height: 180
     x: Screen.desktopAvailableWidth - width - 16
-    y: Screen.desktopAvailableHeight - height - 8
+    y: Screen.desktopAvailableHeight - height + 16
 
     // 来电铃声：振铃时循环播放，接听/挂断/对方取消后立即停止
     SoundEffect {
@@ -159,7 +159,7 @@ Window {
                     text: {
                         var num = callManager.remoteNumber
                         if (num === "") return ""
-                        return "sip:" + num + "@81.71.143.162"
+                        return "sip:" + num + "@" + appConfig.sipServer
                     }
                     color: "#9E9E9E"
                     font.pixelSize: 13

@@ -304,7 +304,7 @@ Rectangle {
                     text: {
                         var num = callManager.remoteNumber
                         if (num === "") return ""
-                        return "sip:" + num + "@81.71.143.162"
+                        return "sip:" + num + "@" + appConfig.sipServer
                     }
                     font.pixelSize: 13
                     color: "#9AA4AF"
