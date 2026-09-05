@@ -65,9 +65,9 @@ if(PkgConfig_FOUND)
         # pc 文件未列全 FFmpeg 组件，补齐视频编解码需要的库。
         # 库路径按构建架构选择（arm64: /opt/homebrew；x86_64: /usr/local）
         if(_is_arm64)
-            list(APPEND _pj_static_flags -L/opt/homebrew/opt/ffmpeg@5/lib -lavcodec -lavformat -lswresample)
+            list(APPEND _pj_static_flags -L/opt/homebrew/lib -lavcodec -lavformat -lswresample)
         else()
-            list(APPEND _pj_static_flags -L/usr/local/opt/ffmpeg@5/lib -lavcodec -lavformat -lswresample)
+            list(APPEND _pj_static_flags -L/usr/local/lib -lavcodec -lavformat -lswresample)
         endif()
     endif()
 endif()
@@ -104,11 +104,15 @@ if(WIN32)
     find_library(WIN_BCG729_LIB    NAMES bcg729 libbcg729       PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
     find_library(WIN_SSL_LIB       NAMES ssl libssl             PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
     find_library(WIN_CRYPTO_LIB    NAMES crypto libcrypto       PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
-    find_library(WIN_AVCODEC_LIB       avcodec    PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
-    find_library(WIN_AVFORMAT_LIB      avformat   PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
-    find_library(WIN_AVUTIL_LIB        avutil     PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
-    find_library(WIN_SWSCALE_LIB       swscale    PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
-    find_library(WIN_SWRESAMPLE_LIB    swresample PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    # FFmpeg 库从 C:\ffmpeg\lib 查找（shared build 的 import .lib）
+    if(NOT DEFINED FFMPEG_ROOT)
+        set(FFMPEG_ROOT "C:/ffmpeg")
+    endif()
+    find_library(WIN_AVCODEC_LIB       avcodec    PATHS ${FFMPEG_ROOT}/lib NO_DEFAULT_PATH)
+    find_library(WIN_AVFORMAT_LIB      avformat   PATHS ${FFMPEG_ROOT}/lib NO_DEFAULT_PATH)
+    find_library(WIN_AVUTIL_LIB        avutil     PATHS ${FFMPEG_ROOT}/lib NO_DEFAULT_PATH)
+    find_library(WIN_SWSCALE_LIB       swscale    PATHS ${FFMPEG_ROOT}/lib NO_DEFAULT_PATH)
+    find_library(WIN_SWRESAMPLE_LIB    swresample PATHS ${FFMPEG_ROOT}/lib NO_DEFAULT_PATH)
 endif()
 
 # macOS 需要链接系统框架
@@ -194,6 +198,10 @@ qt_add_executable(Voice9Phone
 if(WIN32)
     set_target_properties(Voice9Phone PROPERTIES WIN32_EXECUTABLE TRUE)
     target_link_libraries(Voice9Phone PRIVATE Qt6::EntryPointPrivate)
+    # 图标嵌入：通过 configure_file 生成带绝对路径的 .rc 文件
+    set(APP_ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/AppIcon.ico")
+    configure_file(resources/app.rc.in "${CMAKE_CURRENT_BINARY_DIR}/app.rc" @ONLY)
+    target_sources(Voice9Phone PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
 endif()
 
 # 应用 pkg-config --static 得到的完整链接参数（需在目标创建后）
@@ -215,6 +223,23 @@ target_compile_definitions(Voice9Phone PRIVATE
     PJSIP_AUTH_HEADER_CACHING=1
     PJSIP_AUTH_AUTO_SEND_NEXT=1
 )
+
+# bcg729 在 Windows 和 macOS 版 PJSIP 编译时均已启用
+if(APPLE OR WIN32)
+    if(WIN_BCG729_LIB OR APPLE)
+        target_compile_definitions(Voice9Phone PRIVATE
+            VOICE9_HAS_BCG729=1
+        )
+    endif()
+endif()
+# Opus 在 Windows 和 macOS 版均启用
+if(APPLE OR WIN32)
+    if(WIN_OPUS_LIB OR APPLE)
+        target_compile_definitions(Voice9Phone PRIVATE
+            VOICE9_HAS_OPUS=1
+        )
+    endif()
+endif()
 
 # ─── 链接库 ────────────────────────────────────────────────────────────────────
 target_link_libraries(Voice9Phone PRIVATE
@@ -258,7 +283,7 @@ else()
     )
     if(WIN32)
         # Windows 无 pkg-config，补齐全部 PJSIP 模块库、第三方编解码库与系统库
-        target_link_libraries(Voice9Phone PRIVATE
+        set(_win_link_libs
             ${PJSIP_UA_LIB}
             ${PJSIP_SIMPLE_LIB}
             ${PJMEDIA_CODEC_LIB}
@@ -271,21 +296,19 @@ else()
             ${PJG7221_LIB}
             ${PJWEBRTC_LIB}
             ${PJYUV_LIB}
-            # 第三方编解码库（脚本收集到 C:/pjsip/lib 后即可找到）
-            ${WIN_OPUS_LIB}
-            ${WIN_SPEEX_LIB}
-            ${WIN_SPEEXDSP_LIB}
-            ${WIN_BCG729_LIB}
-            ${WIN_SSL_LIB}
-            ${WIN_CRYPTO_LIB}
-            ${WIN_AVCODEC_LIB}
-            ${WIN_AVFORMAT_LIB}
-            ${WIN_AVUTIL_LIB}
-            ${WIN_SWSCALE_LIB}
-            ${WIN_SWRESAMPLE_LIB}
-            # Windows 系统库（PJSIP 网络/音频/视频后端依赖）
-            ws2_32 winmm ole32 dsound uuid avrt dxguid strmiids
         )
+        # 第三方编解码库（可选，未编译则跳过）
+        foreach(_opt_lib WIN_OPUS_LIB WIN_SPEEX_LIB WIN_SPEEXDSP_LIB WIN_BCG729_LIB
+                           WIN_SSL_LIB WIN_CRYPTO_LIB
+                           WIN_AVCODEC_LIB WIN_AVFORMAT_LIB WIN_AVUTIL_LIB
+                           WIN_SWSCALE_LIB WIN_SWRESAMPLE_LIB)
+            if(${_opt_lib})
+                list(APPEND _win_link_libs ${${_opt_lib}})
+            endif()
+        endforeach()
+        # Windows 系统库（PJSIP 网络/音频/视频后端依赖）
+        list(APPEND _win_link_libs ws2_32 winmm ole32 dsound uuid avrt dxguid strmiids)
+        target_link_libraries(Voice9Phone PRIVATE ${_win_link_libs})
     endif()
 endif()
 

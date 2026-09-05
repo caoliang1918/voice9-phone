@@ -54,9 +54,8 @@ cd /d "%SCRIPT_DIR%"
 
 set BUILD_LOG=%BUILD_DIR%\build.log
 
-REM Clean and create build directory
-if exist "%BUILD_DIR%" rmdir /s /q "%BUILD_DIR%"
-mkdir "%BUILD_DIR%"
+REM Create build directory if needed (incremental build)
+if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
 cd "%BUILD_DIR%"
 
 REM Qt prefix: prefer QTDIR env var, otherwise try to locate windeployqt's Qt
@@ -92,13 +91,14 @@ if errorlevel 1 (
 
 REM Deploy Qt runtime and PJSIP runtime DLLs next to the exe
 set DEPLOY_DIR=%BUILD_DIR%\Release
-call :log_info "Deploying Qt runtime (windeployqt)..."
-"%QTDIR%\bin\windeployqt.exe" --release --no-translations --qmldir "%SCRIPT_DIR%src\ui\qml" "%DEPLOY_DIR%\Voice9Phone.exe" >nul 2>&1
+call :log_info "Deploying Qt runtime (windeployqt6)..."
+"%QTDIR%\bin\windeployqt6.exe" --release --no-translations --qmldir "%SCRIPT_DIR%src\ui\qml" "%DEPLOY_DIR%\Voice9Phone.exe" >nul 2>&1
 if errorlevel 1 (
-    call :log_warn "windeployqt failed - Qt DLLs may be missing at runtime"
+    call :log_warn "windeployqt6 failed - Qt DLLs may be missing at runtime"
 )
-if exist "C:\pjsip\dll\*.dll" (
-    copy /y "C:\pjsip\dll\*.dll" "%DEPLOY_DIR%\" >nul
+REM Copy FFmpeg DLLs
+if exist "C:\ffmpeg\bin\*.dll" (
+    copy /y "C:\ffmpeg\bin\*.dll" "%DEPLOY_DIR%\" >nul
 )
 
 call :log_info "Build completed successfully"

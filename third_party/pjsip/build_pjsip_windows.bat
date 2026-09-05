@@ -3,30 +3,36 @@ setlocal enabledelayedexpansion
 
 REM ============================================================
 REM  build_pjsip_windows.bat
-REM  Build PJSIP 2.14.1 for Windows (MSVC x64) and install to C:\pjsip
+REM  Build PJSIP 2.17 for Windows (MSVC x64) and install to C:\pjsip
 REM
 REM  Requirements:
 REM    - Windows 10/11 (curl.exe / tar.exe included)
 REM    - Visual Studio 2019 or 2022 with "Desktop development with C++"
+REM    - FFmpeg 8.x shared (includes .lib and .dll): auto-downloaded from GitHub
+REM    - bcg729: auto-downloaded and compiled from source
 REM    - OpenSSL x64 (optional, for TLS): https://slproweb.com/products/Win32OpenSSL.html
 REM
 REM  Output layout (consumed by CMake with -DPJSIP_ROOT=C:/pjsip):
-REM    C:\pjsip\include    PJSIP headers
+REM    C:\pjsip\include    PJSIP + bcg729 headers
 REM    C:\pjsip\lib        static .lib files (plain names: pjsua2.lib, ...)
 REM    C:\pjsip\dll        runtime DLLs (ffmpeg, openssl) for deployment
 REM
 REM  Codec configuration matches the macOS build:
-REM    video + H.264 via FFmpeg 5.1 (LTS, required by PJSIP 2.14.1),
-REM    G.729 / Opus need external libs and are disabled by default here
-REM    (edit config_site.h section below and provide the libs via vcpkg
-REM     if you need them on Windows too).
+REM    video + H.264 via FFmpeg 8.x (shared, auto-downloaded),
+REM    G.729 via bcg729 (auto-compiled from source),
+REM    - Opus: auto-downloaded and compiled from source
+REM    - OpenSSL x64 (optional, for TLS): https://slproweb.com/products/Win32OpenSSL.html
 REM ============================================================
 
-set PJSIP_VERSION=2.14.1
+set PJSIP_VERSION=2.17
 set PJSIP_SRC_DIR=C:\pjproject-%PJSIP_VERSION%
 set PJSIP_URL=https://github.com/pjsip/pjproject/archive/refs/tags/%PJSIP_VERSION%.tar.gz
-set FFMPEG_URL=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n5.1-latest-win64-gpl-shared.zip
+set FFMPEG_URL=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip
 set FFMPEG_DIR=C:\ffmpeg
+set BCG729_VERSION=1.1.1
+set BCG729_URL=https://github.com/BelledonneCommunications/bcg729/archive/refs/tags/%BCG729_VERSION%.tar.gz
+set OPUS_VERSION=1.4
+set OPUS_URL=https://downloads.xiph.org/releases/opus/opus-%OPUS_VERSION%.tar.gz
 set INSTALL_DIR=C:\pjsip
 set BUILD_CONFIG=Release
 set BUILD_PLATFORM=x64
@@ -45,11 +51,11 @@ if not defined MSBUILD (
     echo         Install Visual Studio 2019/2022 with "Desktop development with C++".
     exit /b 1
 )
-echo [1/8] MSBuild: %MSBUILD%
+echo [1/9] MSBuild: %MSBUILD%
 
 REM ---- 2. download and extract PJSIP source ----
 if not exist "%PJSIP_SRC_DIR%" (
-    echo [2/8] Downloading PJSIP %PJSIP_VERSION%...
+    echo [2/9] Downloading PJSIP %PJSIP_VERSION%...
     curl.exe -L -o "%TEMP%\pjproject.tar.gz" "%PJSIP_URL%"
     if errorlevel 1 (
         echo [ERROR] Failed to download PJSIP source.
@@ -62,14 +68,18 @@ if not exist "%PJSIP_SRC_DIR%" (
         echo [ERROR] Failed to extract PJSIP source.
         exit /b 1
     )
-    move "%TEMP%\pjproject-extract\pjproject-%PJSIP_VERSION%" "%PJSIP_SRC_DIR%"
+    for /d %%d in ("%TEMP%\pjproject-extract\pjproject-*") do (
+        move "%%d" "%PJSIP_SRC_DIR%"
+        goto :pjsip_extracted
+    )
+    :pjsip_extracted
 ) else (
-    echo [2/8] PJSIP source already present: %PJSIP_SRC_DIR%
+    echo [2/9] PJSIP source already present: %PJSIP_SRC_DIR%
 )
 
-REM ---- 3. download and extract FFmpeg 5.1 (LTS) shared dev package ----
+REM ---- 3. download and extract FFmpeg shared dev package ----
 if not exist "%FFMPEG_DIR%\include\libavcodec\avcodec.h" (
-    echo [3/8] Downloading FFmpeg 5.1 shared build (includes .lib and .dll)...
+    echo [3/9] Downloading FFmpeg shared build (includes .lib and .dll)...
     curl.exe -L -o "%TEMP%\ffmpeg.zip" "%FFMPEG_URL%"
     if errorlevel 1 (
         echo [ERROR] Failed to download FFmpeg.
@@ -86,26 +96,102 @@ if not exist "%FFMPEG_DIR%\include\libavcodec\avcodec.h" (
     exit /b 1
     :ffmpeg_done
 ) else (
-    echo [3/8] FFmpeg already present: %FFMPEG_DIR%
+    echo [3/9] FFmpeg already present: %FFMPEG_DIR%
 )
 
-REM ---- 4. locate OpenSSL (optional, TLS support) ----
+REM ---- 4. download, build and install bcg729 ----
+if not exist "%INSTALL_DIR%\lib\bcg729.lib" (
+    echo [4/9] Downloading bcg729 %BCG729_VERSION%...
+    curl.exe -L -o "%TEMP%\bcg729.tar.gz" "%BCG729_URL%"
+    if errorlevel 1 (
+        echo [ERROR] Failed to download bcg729.
+        exit /b 1
+    )
+    if exist "%TEMP%\bcg729-build" rmdir /s /q "%TEMP%\bcg729-build"
+    mkdir "%TEMP%\bcg729-build"
+    tar -xzf "%TEMP%\bcg729.tar.gz" -C "%TEMP%\bcg729-build"
+    for /d %%d in ("%TEMP%\bcg729-build\bcg729-*") do (
+        set BCG729_SRC=%%d
+        goto :bcg729_extracted
+    )
+    echo [ERROR] Failed to locate extracted bcg729 folder.
+    exit /b 1
+    :bcg729_extracted
+    echo [4/9] Building bcg729 %BCG729_VERSION%...
+    mkdir "!BCG729_SRC!\build"
+    pushd "!BCG729_SRC!\build"
+    cmake .. -G "Visual Studio 17 2022" -A x64
+    cmake --build . --config Release
+    if errorlevel 1 (
+        echo [ERROR] bcg729 build failed.
+        popd
+        exit /b 1
+    )
+    if not exist "%INSTALL_DIR%\lib" mkdir "%INSTALL_DIR%\lib"
+    if not exist "%INSTALL_DIR%\include\bcg729" mkdir "%INSTALL_DIR%\include\bcg729"
+    copy /y "Release\bcg729.lib" "%INSTALL_DIR%\lib\bcg729.lib" >nul
+    xcopy /s /e /i /y "..\include\bcg729\*" "%INSTALL_DIR%\include\bcg729\" >nul
+    popd
+    echo [4/9] bcg729 installed to %INSTALL_DIR%
+) else (
+    echo [4/9] bcg729 already present: %INSTALL_DIR%\lib\bcg729.lib
+)
+
+REM ---- 5. download, build and install Opus ----
+if not exist "%INSTALL_DIR%\lib\opus.lib" (
+    echo [5/10] Downloading Opus %OPUS_VERSION%...
+    curl.exe -L -o "%TEMP%\opus.tar.gz" "%OPUS_URL%"
+    if errorlevel 1 (
+        echo [ERROR] Failed to download Opus.
+        exit /b 1
+    )
+    if exist "%TEMP%\opus-build" rmdir /s /q "%TEMP%\opus-build"
+    mkdir "%TEMP%\opus-build"
+    tar -xzf "%TEMP%\opus.tar.gz" -C "%TEMP%\opus-build"
+    for /d %%d in ("%TEMP%\opus-build\opus-*") do (
+        set OPUS_SRC=%%d
+        goto :opus_extracted
+    )
+    echo [ERROR] Failed to locate extracted Opus folder.
+    exit /b 1
+    :opus_extracted
+    echo [5/10] Building Opus %OPUS_VERSION%...
+    mkdir "!OPUS_SRC!\build"
+    pushd "!OPUS_SRC!\build"
+    cmake .. -G "Visual Studio 17 2022" -A x64 -DCMAKE_INSTALL_PREFIX="%INSTALL_DIR%"
+    cmake --build . --config Release
+    if errorlevel 1 (
+        echo [ERROR] Opus build failed.
+        popd
+        exit /b 1
+    )
+    cmake --install . --config Release
+    if not exist "%INSTALL_DIR%\lib\opus.lib" (
+        copy /y "Release\opus.lib" "%INSTALL_DIR%\lib\opus.lib" >nul
+    )
+    popd
+    echo [5/10] Opus installed to %INSTALL_DIR%
+) else (
+    echo [5/10] Opus already present: %INSTALL_DIR%\lib\opus.lib
+)
+
+REM ---- 6. locate OpenSSL (optional, TLS support) ----
 if not defined OPENSSL_DIR (
     for %%p in ("C:\Program Files\OpenSSL-Win64" "C:\OpenSSL-Win64" "C:\Program Files\OpenSSL") do (
         if exist "%%~p\include\openssl\ssl.h" set OPENSSL_DIR=%%~p
     )
 )
 if not defined OPENSSL_DIR (
-    echo [4/8] [WARN] OpenSSL not found - TLS transport will be disabled.
+    echo [6/10] [WARN] OpenSSL not found - TLS transport will be disabled.
     echo         To enable TLS: install Win64 OpenSSL from
     echo         https://slproweb.com/products/Win32OpenSSL.html
     echo         (or set the OPENSSL_DIR environment variable) and re-run this script.
 ) else (
-    echo [4/8] OpenSSL: %OPENSSL_DIR%
+    echo [6/10] OpenSSL: %OPENSSL_DIR%
 )
 
-REM ---- 5. write config_site.h ----
-echo [5/8] Writing config_site.h...
+REM ---- 7. write config_site.h ----
+echo [7/10] Writing config_site.h...
 (
     echo /* Voice9 Phone custom configuration ^(Windows/MSVC^) */
     echo /* Enable video support */
@@ -125,14 +211,14 @@ echo [5/8] Writing config_site.h...
     echo /* Pre-emptive auth caching, same as the macOS build */
     echo #define PJSIP_AUTH_HEADER_CACHING 1
     echo #define PJSIP_AUTH_AUTO_SEND_NEXT 1
-    echo /* G.729 / Opus need external libs ^(vcpkg^); enabled on macOS, */
-    echo /* disabled here by default. Uncomment and provide the libs to enable. */
-    echo /* #define PJMEDIA_HAS_G729_CODEC 1 */
-    echo /* #define PJMEDIA_HAS_OPUS_CODEC 1 */
+    echo /* BCG729 codec enabled (bcg729 compiled above) */
+    echo #define PJMEDIA_HAS_BCG729 1
+    echo /* Opus codec enabled (opus compiled above) */
+    echo #define PJMEDIA_HAS_OPUS_CODEC 1
 ) > "%PJSIP_SRC_DIR%\pjlib\include\pj\config_site.h"
 
-REM ---- 6. write Directory.Build.props (MSBuild auto-loads it) ----
-echo [6/8] Writing Directory.Build.props...
+REM ---- 8. write Directory.Build.props (MSBuild auto-loads it) ----
+echo [8/10] Writing Directory.Build.props...
 set PROPS_INC=
 set PROPS_LIB=
 if exist "%FFMPEG_DIR%\include" (
@@ -146,23 +232,24 @@ if defined OPENSSL_DIR (
 (
     echo ^<Project^>
     echo   ^<PropertyGroup^>
-    echo     ^<IncludePath^>$(IncludePath^);!PROPS_INC!^</IncludePath^>
-    echo     ^<LibraryPath^>$(LibraryPath^);!PROPS_LIB!^</LibraryPath^>
+    echo     ^<IncludePath^>$(IncludePath^);!PROPS_INC!%INSTALL_DIR%\include;^</IncludePath^>
+    echo     ^<LibraryPath^>$(LibraryPath^);!PROPS_LIB!%INSTALL_DIR%\lib;^</LibraryPath^>
+    echo     ^<PreprocessorDefinitions^>$(PreprocessorDefinitions^);BCG729_STATIC;^</PreprocessorDefinitions^>
     echo   ^</PropertyGroup^>
     echo ^</Project^>
-) > "%PJSIP_SRC_DIR%\build\vs14\Directory.Build.props"
+) > "%PJSIP_SRC_DIR%\Directory.Build.props"
 
-REM ---- 7. build ----
-echo [7/8] Building PJSIP (%BUILD_CONFIG% %BUILD_PLATFORM%), may take several minutes...
-"%MSBUILD%" "%PJSIP_SRC_DIR%\build\vs14\pjproject-vs14.sln" /m /p:Configuration=%BUILD_CONFIG% /p:Platform=%BUILD_PLATFORM% /v:m
+REM ---- 9. build ----
+echo [9/10] Building PJSIP (%BUILD_CONFIG% %BUILD_PLATFORM%), may take several minutes...
+"%MSBUILD%" "%PJSIP_SRC_DIR%\pjproject-vs14.sln" /m /p:Configuration=%BUILD_CONFIG% /p:Platform=%BUILD_PLATFORM% /p:PlatformToolset=v143 /p:VisualStudioVersion=17.0 /v:m
 if errorlevel 1 (
     echo [ERROR] PJSIP build failed.
     echo         Re-run the script or open pjproject-vs14.sln in Visual Studio for details.
     exit /b 1
 )
 
-REM ---- 8. collect artifacts to C:\pjsip ----
-echo [8/8] Collecting libraries to %INSTALL_DIR%...
+REM ---- 10. collect artifacts to C:\pjsip ----
+echo [10/10] Collecting libraries to %INSTALL_DIR%...
 if not exist "%INSTALL_DIR%\include" mkdir "%INSTALL_DIR%\include"
 if not exist "%INSTALL_DIR%\lib"     mkdir "%INSTALL_DIR%\lib"
 if not exist "%INSTALL_DIR%\dll"     mkdir "%INSTALL_DIR%\dll"

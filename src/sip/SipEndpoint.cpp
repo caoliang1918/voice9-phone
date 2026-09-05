@@ -8,9 +8,13 @@
 #include <pjsip/sip_transaction.h>
 #include <pjsip/sip_util.h>
 #include <pjsua-lib/pjsua.h>
-#include <pjmedia-codec/bcg729.h>
-#include <pjmedia-codec/opus.h>
 #include <pjmedia/echo.h>
+#ifdef VOICE9_HAS_BCG729
+#include <pjmedia-codec/bcg729.h>
+#endif
+#ifdef VOICE9_HAS_OPUS
+#include <pjmedia-codec/opus.h>
+#endif
 
 #include <QByteArray>
 #include <QRandomGenerator>
@@ -163,9 +167,25 @@ bool SipEndpoint::initialize()
             return false;
         }
 
+        // TLS 传输层（可选，依赖 OpenSSL；创建失败不影响 UDP/TCP 正常工作）
+        try {
+            pjsua2::TransportConfig tlsCfg;
+            tlsCfg.port = static_cast<unsigned>(randomSipPort());
+            m_tlsTransportId = m_endpoint->transportCreate(PJSIP_TRANSPORT_TLS, tlsCfg);
+            m_tlsPort = static_cast<int>(tlsCfg.port);
+            LOG_INFO(QString("TLS transport created on local port %1").arg(m_tlsPort));
+        } catch (const pjsua2::Error& tlsErr) {
+            // OpenSSL 未编译或证书不可用时 TLS 传输层创建会失败，属正常情况
+            LOG_WARNING(QString("TLS transport not available (non-fatal): %1")
+                        .arg(QString::fromStdString(tlsErr.reason)));
+            m_tlsTransportId = -1;
+            m_tlsPort = 0;
+        }
+
         // 启动库
         m_endpoint->libStart();
 
+#ifdef VOICE9_HAS_BCG729
         // 注册 G.729 编解码器（bcg729 需要运行时手动初始化）
         pj_status_t g729Status = pjmedia_codec_bcg729_init(pjsua_get_pjmedia_endpt());
         if (g729Status == PJ_SUCCESS) {
@@ -173,7 +193,9 @@ bool SipEndpoint::initialize()
         } else {
             LOG_WARNING("Failed to register G.729 codec, status: " + QString::number(g729Status));
         }
+#endif
 
+#ifdef VOICE9_HAS_OPUS
         // 注册 Opus 编解码器（PJSIP 内置但需要运行时手动初始化）
         pj_status_t opusStatus = pjmedia_codec_opus_init(pjsua_get_pjmedia_endpt());
         if (opusStatus == PJ_SUCCESS) {
@@ -181,6 +203,7 @@ bool SipEndpoint::initialize()
         } else {
             LOG_WARNING("Failed to register Opus codec, status: " + QString::number(opusStatus));
         }
+#endif
 
         // 预热音频设备，避免来电应答时首次打开 CoreAudio 导致 1-2 秒延迟
         try {
@@ -276,7 +299,9 @@ void SipEndpoint::shutdown()
                 m_txModuleRegistered = false;
             }
             // 反注册 G.729 编解码器
+#ifdef VOICE9_HAS_BCG729
             pjmedia_codec_bcg729_deinit();
+#endif
             m_endpoint->libDestroy();
             m_endpoint.reset();
         }

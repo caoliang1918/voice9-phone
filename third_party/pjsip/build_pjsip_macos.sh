@@ -14,7 +14,7 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-PJSIP_VERSION="2.14.1"
+PJSIP_VERSION="2.17"
 PJSIP_URL="https://github.com/pjsip/pjproject/archive/refs/tags/${PJSIP_VERSION}.tar.gz"
 BUILD_DIR="/tmp/pjsip-build"
 INSTALL_PREFIX="${SCRIPT_DIR}/install"
@@ -49,8 +49,11 @@ cat > pjlib/include/pj/config_site.h << 'EOF'
 /* 启用 FFmpeg 支持 (H.264) */
 #define PJMEDIA_HAS_FFMPEG 1
 
-/* 启用 G.729 编解码器 */
-#define PJMEDIA_HAS_G729_CODEC 1
+/* 启用 G.729 编解码器 (bcg729) */
+#define PJMEDIA_HAS_BCG729 1
+
+/* 启用 Opus 编解码器 */
+#define PJMEDIA_HAS_OPUS_CODEC 1
 
 /* 最大通话数 */
 #define PJSUA_MAX_CALLS 8
@@ -77,9 +80,9 @@ EOF
 echo ""
 echo "[3/6] 检查依赖..."
 
-# 检查 FFmpeg
-if ! command -v ffmpeg &> /dev/null; then
-    echo "正在安装 FFmpeg..."
+# 检查 FFmpeg（Homebrew 最新版，与 Windows FFmpeg 8.x 对齐）
+if ! brew list ffmpeg &> /dev/null; then
+    echo "正在安装 ffmpeg..."
     brew install ffmpeg
 fi
 
@@ -93,6 +96,12 @@ fi
 if ! brew list libbcg729 &> /dev/null; then
     echo "正在安装 libbcg729..."
     brew install libbcg729
+fi
+
+# 检查 Opus
+if ! brew list opus &> /dev/null; then
+    echo "正在安装 opus..."
+    brew install opus
 fi
 
 # 检查 speex（内置 speex 源码过旧，与 Homebrew 头文件冲突，必须用外部 speex）
@@ -115,7 +124,8 @@ export CPPFLAGS="-I/usr/local/include -I/opt/homebrew/include"
     --with-bcg729 \
     --with-ssl \
     --with-external-speex \
-    PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig
+    --with-opus \
+    PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/usr/local/lib/pkgconfig
 
 # ─── 5. 编译 ──────────────────────────────────────────────────────────────────
 echo ""

@@ -42,16 +42,18 @@ public:
     pjsua2::Endpoint* endpoint() { return m_endpoint.get(); }
 
     /**
-     * @brief 获取 UDP/TCP 传输层 ID（未创建时为 -1），用于账号绑定传输层
+     * @brief 获取 UDP/TCP/TLS 传输层 ID（未创建时为 -1），用于账号绑定传输层
      */
     pjsua2::TransportId udpTransportId() const { return m_udpTransportId; }
     pjsua2::TransportId tcpTransportId() const { return m_tcpTransportId; }
+    pjsua2::TransportId tlsTransportId() const { return m_tlsTransportId; }
 
     /**
-     * @brief 获取 UDP/TCP 实际绑定的本地端口（1xxxx 随机端口，未创建时为 0）
+     * @brief 获取 UDP/TCP/TLS 实际绑定的本地端口（1xxxx 随机端口，未创建时为 0）
      */
     int udpPort() const { return m_udpPort; }
     int tcpPort() const { return m_tcpPort; }
+    int tlsPort() const { return m_tlsPort; }
 
     /**
      * @brief 配置编解码器优先级
@@ -93,6 +95,8 @@ private:
     bool m_txModuleRegistered = false;
     pjsua2::TransportId m_udpTransportId = -1;
     pjsua2::TransportId m_tcpTransportId = -1;
+    pjsua2::TransportId m_tlsTransportId = -1;
     int m_udpPort = 0;
     int m_tcpPort = 0;
+    int m_tlsPort = 0;
 };

@@ -81,6 +81,11 @@ bool SipAccount::configure(const QString& server,
             bindTransportId = SipEndpoint::instance().tcpTransportId();
         } else if (transport == "TLS") {
             transportSuffix = ";transport=tls";
+            bindTransportId = SipEndpoint::instance().tlsTransportId();
+            if (bindTransportId < 0) {
+                LOG_WARNING("TLS transport not available, registration may fail. "
+                            "Ensure OpenSSL is installed and PJSIP was compiled with TLS support.");
+            }
         } else {
             bindTransportId = SipEndpoint::instance().udpTransportId();
         }

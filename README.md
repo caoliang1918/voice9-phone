@@ -103,8 +103,8 @@
 
 - Qt 6.4+
 - CMake 3.22+
-- PJSIP 2.14+
-- FFmpeg 5.0+
+- PJSIP 2.17
+- FFmpeg 8.x（Windows）/ Homebrew 最新版（macOS）
 - macOS 12+ / Windows 10+
 
 ## 快速启动
@@ -149,43 +149,105 @@ REM 查看状态
 run.bat status
 ```
 
-### 手动启动（macOS）
+## 从零构建指南
+
+### macOS 构建步骤
 
 ```bash
 # 1. 安装依赖
-brew install qt@6 ffmpeg bcg729 speex speexdsp
+brew install qt ffmpeg bcg729 speex speexdsp opus
 
-# 2. 编译 PJSIP
+# 2. 编译 PJSIP（含 G.729、Opus、H.264 支持）
 cd third_party/pjsip
 chmod +x build_pjsip_macos.sh
 ./build_pjsip_macos.sh
 
 # 3. 编译项目
-mkdir build && cd build
-cmake .. -DCMAKE_PREFIX_PATH=$(brew --prefix qt@6)
-make -j$(sysctl -n hw.ncpu)
-
-# 4. 运行
-open Voice9Phone.app
+./run.sh build
 ```
 
-### Windows
+### Windows 构建步骤
 
-```powershell
-# 1. 安装依赖 (使用 vcpkg)
-vcpkg install qt6-base qt6-declarative qt6-multimedia ffmpeg bcg729 speex speexdsp
+#### 第一步：安装必要工具
 
-# 2. 编译 PJSIP (使用 MSVC)
-# 参考 PJSIP 官方文档，确保启用 bcg729 和 Opus 支持
+| 组件 | 要求 | 安装路径 |
+|------|------|----------|
+| Visual Studio | 2022，勾选「使用 C++ 的桌面开发」工作负载 | 默认 |
+| Qt 6 | 6.4+，MSVC 2022 64-bit 套件 | `C:\Qt\6.8.3\msvc2022_64` |
+| CMake | 3.22+ | Qt 安装器自带 |
 
-# 3. 编译项目
-mkdir build && cd build
-cmake .. -DCMAKE_TOOLCHAIN_FILE=[vcpkg-root]/scripts/buildsystems/vcpkg.cmake
-cmake --build . --config Release
+> **可选**：OpenSSL x64（启用 SIP over TLS），从 https://slproweb.com/products/Win32OpenSSL.html 下载安装到默认路径 `C:\Program Files\OpenSSL-Win64`
 
-# 4. 运行
-Release\Voice9Phone.exe
+#### 第二步：编译 PJSIP 及其依赖
+
+在 **CMD**（非 PowerShell）中执行：
+
+```bat
+cd third_party\pjsip
+build_pjsip_windows.bat
 ```
+
+脚本会自动完成以下工作（无需手动下载）：
+
+| 组件 | 版本 | 产物路径 |
+|------|------|----------|
+| PJSIP | 2.17 | `C:\pjsip\include`、`C:\pjsip\lib` |
+| FFmpeg | 8.1 shared | `C:\ffmpeg`（含 .lib 和 .dll） |
+| bcg729 | 1.1.1 | `C:\pjsip\lib\bcg729.lib` |
+| Opus | 1.4 | `C:\pjsip\lib\opus.lib` |
+
+编译产物布局：
+
+```
+C:\pjsip
+├── include\    PJSIP + bcg729 头文件
+├── lib\        静态库（pjsua2.lib、bcg729.lib、opus.lib 等）
+└── dll\        运行时 DLL（FFmpeg），部署时复制到 exe 同目录
+```
+
+#### 第三步：构建并运行应用
+
+```bat
+set QTDIR=C:\Qt\6.8.3\msvc2022_64
+run.bat build
+```
+
+`run.bat build` 会：
+1. 停止正在运行的实例
+2. CMake 配置（`-DPJSIP_ROOT=C:\pjsip` + Qt 前缀）
+3. MSBuild 增量编译 Release x64
+4. `windeployqt6` 部署 Qt 运行时 DLL
+5. 复制 FFmpeg DLL 到 exe 同目录
+6. 启动应用
+
+#### 产物部署
+
+`build\Release\Voice9Phone.exe` 及其同目录 DLL 即为可分发产物，
+整个 `build\Release` 文件夹复制到目标机器即可运行（无需安装任何运行时）。
+
+#### 构建安装包（可选）
+
+与 macOS 的 `package_macos.sh` 对应，Windows 使用 `package_windows.bat`：
+
+1. 下载安装 [Inno Setup 6](https://jrsoftware.org/isdl.php)
+2. 运行：
+
+```bat
+package_windows.bat [版本号]
+```
+
+流程与 macOS 一致：Release 构建 → 部署 Qt/FFmpeg 运行时 → 生成安装包。
+
+产物位于 `dist\Voice9Phone-<版本>-x64.exe`（与 macOS DMG 输出目录一致）。
+
+#### 常见问题
+
+| 问题 | 解决方案 |
+|------|----------|
+| `PJSIP root` 找不到头文件 | 确认 `C:\pjsip\include\pjsua2.hpp` 存在，先完成第二步 |
+| `LNK1104 无法打开文件 ws2_32.lib` | Visual Studio 未安装「使用 C++ 的桌面开发」工作负载 |
+| 运行时提示缺少 DLL | 确认 `windeployqt6` 执行成功，FFmpeg DLL 已复制 |
+| 音频/视频设备为空 | Windows 设置 → 隐私 → 麦克风/相机，允许桌面应用访问 |
 
 ## 项目结构
 

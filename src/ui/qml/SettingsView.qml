@@ -342,8 +342,8 @@ Item {
                             ComboBox {
                                 id: newTransport
                                 Layout.fillWidth: true
-                                model: ["UDP", "TCP", "TLS"]
-                                currentIndex: 1
+                                model: ["TCP", "UDP", "TLS"]
+                                currentIndex: 0
                             }
                         }
 

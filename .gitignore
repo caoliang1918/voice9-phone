@@ -3,6 +3,9 @@ build/
 build-*/
 cmake-build-*/
 
+# 编译产物
+resources/app.res
+
 # Qt 工程用户文件
 CMakeLists.txt.user
 CMakeLists.txt.user.*

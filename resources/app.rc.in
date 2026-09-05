@@ -1,0 +1,5 @@
+// Windows application resource file
+// Embeds the application icon into the executable
+
+// Application icon (ID 1 = default app icon on Windows)
+IDI_ICON1 ICON "@APP_ICON_PATH@"

@@ -20,6 +20,9 @@ int main(int argc, char *argv[])
     app.setOrganizationName("Voice9Phone");
     app.setOrganizationDomain("voice9.phone");
 
+    // 设置应用图标（窗口标题栏、任务栏、系统托盘统一使用）
+    app.setWindowIcon(QIcon(":/icons/AppIcon.png"));
+
     // 设置 Material 风格
     QQuickStyle::setStyle("Material");
 
