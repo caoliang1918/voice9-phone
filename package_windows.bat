@@ -159,18 +159,17 @@ set ISS_TEMP=%DIST_DIR%\.installer_temp.iss
     echo WizardStyle=modern
     echo ArchitecturesAllowed=x64compatible
     echo ArchitecturesInstallIn64BitMode=x64compatible
-    echo SetupIconFile=resources\icons\AppIcon.ico
+    echo SetupIconFile=%SCRIPT_DIR%resources\icons\AppIcon.ico
     echo PrivilegesRequired=lowest
     echo.
     echo [Languages]
-    echo Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
     echo Name: "english"; MessagesFile: "compiler:Default.isl"
     echo.
     echo [Tasks]
     echo Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
     echo.
     echo [Files]
-    echo Source: "build\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+    echo Source: "%SCRIPT_DIR%build\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
     echo.
     echo [Icons]
     echo Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
