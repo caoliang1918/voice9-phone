@@ -19,12 +19,30 @@ Window {
     x: Screen.desktopAvailableWidth - width - 16
     y: Screen.desktopAvailableHeight - height + 16
 
+    // 铃声文件路径解析（与 SettingsView 中一致）
+    function resolveRingToneSource(fileName) {
+        if (fileName === "" || fileName === undefined) return "qrc:/sounds/ring.wav"
+        if (fileName.startsWith("/") || fileName.startsWith("file://")
+            || fileName.match(/^[A-Z]:\\/i)) {
+            return fileName.startsWith("file://") ? fileName : "file://" + fileName
+        }
+        return "qrc:/sounds/" + fileName
+    }
+
     // 来电铃声：振铃时循环播放，接听/挂断/对方取消后立即停止
     SoundEffect {
         id: ringSound
-        source: "qrc:/sounds/ring.wav"
+        source: resolveRingToneSource(appConfig.ringToneFile)
         loops: SoundEffect.Infinite
         volume: 0.8
+    }
+
+    // 铃声文件配置变更时更新 SoundEffect 源
+    Connections {
+        target: appConfig
+        function onRingToneFileChanged() {
+            ringSound.source = resolveRingToneSource(appConfig.ringToneFile)
+        }
     }
 
     Connections {

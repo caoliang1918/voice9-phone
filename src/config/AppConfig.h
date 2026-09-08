@@ -35,6 +35,9 @@ class AppConfig : public QObject
     Q_PROPERTY(int  audioCaptureDevice READ audioCaptureDevice WRITE setAudioCaptureDevice NOTIFY audioCaptureDeviceChanged)
     Q_PROPERTY(int  audioPlaybackDevice READ audioPlaybackDevice WRITE setAudioPlaybackDevice NOTIFY audioPlaybackDeviceChanged)
 
+    // 铃声
+    Q_PROPERTY(QString ringToneFile READ ringToneFile WRITE setRingToneFile NOTIFY ringToneFileChanged)
+
     // 视频设备
     Q_PROPERTY(int  videoCaptureDevice READ videoCaptureDevice WRITE setVideoCaptureDevice NOTIFY videoCaptureDeviceChanged)
 
@@ -116,6 +119,10 @@ public:
     int audioPlaybackDevice() const { return m_audioPlaybackDevice; }
     void setAudioPlaybackDevice(int device);
 
+    // 铃声
+    QString ringToneFile() const { return m_ringToneFile; }
+    void setRingToneFile(const QString& file);
+
     // 视频
     int videoCaptureDevice() const { return m_videoCaptureDevice; }
     void setVideoCaptureDevice(int device);
@@ -179,6 +186,7 @@ signals:
     void autoAnswerDelayChanged();
     void audioCaptureDeviceChanged();
     void audioPlaybackDeviceChanged();
+    void ringToneFileChanged();
     void videoCaptureDeviceChanged();
     void enableG729Changed();
     void enableH264Changed();
@@ -216,6 +224,7 @@ private:
     // 音频
     int m_audioCaptureDevice = 0;
     int m_audioPlaybackDevice = 0;
+    QString m_ringToneFile = "ring.wav";  // 默认铃声（resources/sounds/ 下）
 
     // 视频
     int m_videoCaptureDevice = 0;

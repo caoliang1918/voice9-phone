@@ -20,6 +20,9 @@ class AudioDeviceManager : public QObject
     Q_PROPERTY(QStringList playbackDevices READ playbackDevices NOTIFY devicesChanged)
     Q_PROPERTY(int currentCaptureDevice    READ currentCaptureDevice    NOTIFY currentDeviceChanged)
     Q_PROPERTY(int currentPlaybackDevice   READ currentPlaybackDevice   NOTIFY currentDeviceChanged)
+    // ComboBox 使用的 0-based 索引（自动处理 PJSIP -1/-2 默认设备映射）
+    Q_PROPERTY(int captureDeviceComboIndex    READ captureDeviceComboIndex    NOTIFY devicesChanged)
+    Q_PROPERTY(int playbackDeviceComboIndex   READ playbackDeviceComboIndex   NOTIFY devicesChanged)
     Q_PROPERTY(int captureLevel            READ captureLevel            NOTIFY captureLevelChanged)
     Q_PROPERTY(int playbackLevel           READ playbackLevel           NOTIFY playbackLevelChanged)
     Q_PROPERTY(bool echoCancellation       READ echoCancellation WRITE setEchoCancellation NOTIFY echoCancellationChanged)
@@ -52,6 +55,27 @@ public:
 
     int currentCaptureDevice() const { return m_currentCaptureDevice; }
     int currentPlaybackDevice() const { return m_currentPlaybackDevice; }
+
+    // ComboBox 使用的 0-based 索引（自动处理 PJSIP -1/-2 默认设备映射）
+    int captureDeviceComboIndex() const  { return deviceIndexToComboIndex(m_currentCaptureDevice, true); }
+    int playbackDeviceComboIndex() const { return deviceIndexToComboIndex(m_currentPlaybackDevice, false); }
+
+    /**
+     * @brief 将 PJSIP 设备索引转换为 ComboBox 列表索引
+     * @param pjsipIndex PJSIP 返回的设备索引（-1/-2 表示默认设备）
+     * @param isCapture true=采集设备，false=播放设备
+     * @return ComboBox 中的 0-based 索引，找不到返回 0
+     */
+    Q_INVOKABLE int deviceIndexToComboIndex(int pjsipIndex, bool isCapture) const;
+
+    /**
+     * @brief 将 ComboBox 列表索引转换为 PJSIP 设备索引
+     * @param comboIndex ComboBox 中的 0-based 索引
+     * @param isCapture true=采集设备，false=播放设备
+     * @return PJSIP 设备索引（用于 setCaptureDev/setPlaybackDev）
+     */
+    Q_INVOKABLE int comboIndexToDeviceIndex(int comboIndex, bool isCapture) const;
+
     // 麦克风采集/扬声器播放实时电平（0-100，供 UI 音量柱展示）
     int captureLevel() const { return m_captureLevel; }
     int playbackLevel() const { return m_playbackLevel; }

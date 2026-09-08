@@ -228,6 +228,12 @@ QString AccountManager::accountIdAt(int row) const
     return m_accounts.at(row)->accountId();
 }
 
+QString AccountManager::defaultAccountTransport() const
+{
+    SipAccount* acc = defaultAccount();
+    return acc ? acc->transport() : QString();
+}
+
 bool AccountManager::editAccount(const QString& oldAccountId,
                                  const QString& server,
                                  const QString& username,
