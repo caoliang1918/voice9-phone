@@ -24,5 +24,17 @@
         <file>icons/add.svg</file>
         <file>icons/edit.svg</file>
         <file>icons/delete.svg</file>
+        <file>icons/nav_dialer.svg</file>
+        <file>icons/nav_contacts.svg</file>
+        <file>icons/nav_history.svg</file>
+        <file>icons/nav_settings.svg</file>
+        <file>icons/nav_dialer_gray.svg</file>
+        <file>icons/nav_dialer_white.svg</file>
+        <file>icons/nav_contacts_gray.svg</file>
+        <file>icons/nav_contacts_white.svg</file>
+        <file>icons/nav_history_gray.svg</file>
+        <file>icons/nav_history_white.svg</file>
+        <file>icons/nav_settings_gray.svg</file>
+        <file>icons/nav_settings_white.svg</file>
     </qresource>
 </RCC>

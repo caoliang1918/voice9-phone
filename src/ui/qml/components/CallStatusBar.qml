@@ -19,10 +19,11 @@ Rectangle {
         RowLayout {
             spacing: 8
 
+            // 注册状态指示点
             Rectangle {
-                width: 8
-                height: 8
-                radius: 4
+                width: 10
+                height: 10
+                radius: 5
                 color: {
                     if (accountManager.defaultAccountRegState === 2) return "#2ECC71"
                     if (accountManager.defaultAccountRegState === 3) return "#E74C3C"

@@ -87,7 +87,8 @@ ApplicationWindow {
                 // 导航按钮
                 NavButton {
                     id: navDialer
-                    iconText: "dialpad"
+                    iconSourceGray: "qrc:/icons/nav_dialer_gray.svg"
+                    iconSourceWhite: "qrc:/icons/nav_dialer_white.svg"
                     label: "Dialer"
                     navChecked: true
                     Layout.fillWidth: true
@@ -100,7 +101,8 @@ ApplicationWindow {
 
                 NavButton {
                     id: navContacts
-                    iconText: "\u2630"
+                    iconSourceGray: "qrc:/icons/nav_contacts_gray.svg"
+                    iconSourceWhite: "qrc:/icons/nav_contacts_white.svg"
                     label: "Contacts"
                     Layout.fillWidth: true
                     onClicked: {
@@ -112,7 +114,8 @@ ApplicationWindow {
 
                 NavButton {
                     id: navHistory
-                    iconText: "\u23F1"
+                    iconSourceGray: "qrc:/icons/nav_history_gray.svg"
+                    iconSourceWhite: "qrc:/icons/nav_history_white.svg"
                     label: "History"
                     Layout.fillWidth: true
                     onClicked: {
@@ -126,7 +129,8 @@ ApplicationWindow {
 
                 NavButton {
                     id: navSettings
-                    iconText: "\u2699"
+                    iconSourceGray: "qrc:/icons/nav_settings_gray.svg"
+                    iconSourceWhite: "qrc:/icons/nav_settings_white.svg"
                     label: "Settings"
                     Layout.fillWidth: true
                     onClicked: {
