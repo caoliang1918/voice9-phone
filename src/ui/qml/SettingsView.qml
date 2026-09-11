@@ -541,11 +541,11 @@ Item {
                         TextField {
                             id: ringToneField
                             Layout.fillWidth: true
-                            text: appConfig.ringToneFile
                             readOnly: true
                             // 显示文件名（去掉路径）
-                            displayText: {
+                            text: {
                                 var f = appConfig.ringToneFile
+                                if (f === "") return ""
                                 var idx = Math.max(f.lastIndexOf('/'), f.lastIndexOf('\\'))
                                 return idx >= 0 ? f.substring(idx + 1) : f
                             }
