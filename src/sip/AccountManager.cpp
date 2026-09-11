@@ -206,8 +206,7 @@ void AccountManager::reRegister(const QString& accountId)
 {
     SipAccount* acc = findAccount(accountId);
     if (acc) {
-        acc->configure(acc->server(), acc->username(), acc->password(),
-                       acc->transport(), acc->displayName());
+        acc->reregister();
     }
 }
 

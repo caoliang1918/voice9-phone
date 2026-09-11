@@ -53,6 +53,11 @@ public:
     void unregister();
 
     /**
+     * @brief 重新注册（对已有账号直接发起注册，不走 shutdown/create 流程）
+     */
+    void reregister();
+
+    /**
      * @brief 当前注册状态
      */
     RegState regState() const { return m_regState; }

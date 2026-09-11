@@ -180,6 +180,22 @@ void SipAccount::unregister()
     }
 }
 
+void SipAccount::reregister()
+{
+    try {
+        if (isValid()) {
+            setRegState(RegState::Registering);
+            this->setRegistration(true);
+            LOG_INFO("SIP account re-registering: " + m_sipUri);
+        } else {
+            LOG_WARNING("SipAccount::reregister() skipped: account not valid");
+        }
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to reregister SIP account: " + QString::fromStdString(err.reason));
+        setRegState(RegState::RegistrationFailed);
+    }
+}
+
 QString SipAccount::regStateText() const
 {
     switch (m_regState) {
