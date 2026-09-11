@@ -100,6 +100,11 @@ public:
     Q_INVOKABLE QString accountIdAt(int row) const;
 
     /**
+     * @brief 取默认账号的传输协议（UDP/TCP/TLS），无账号返回空串
+     */
+    Q_INVOKABLE QString defaultAccountTransport() const;
+
+    /**
      * @brief 编辑账号（重新配置；若 username/server 改变则替换为新账号）
      */
     Q_INVOKABLE bool editAccount(const QString& oldAccountId,

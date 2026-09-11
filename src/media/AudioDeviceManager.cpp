@@ -65,27 +65,71 @@ void AudioDeviceManager::refreshDevices()
     }
 }
 
-void AudioDeviceManager::setCaptureDevice(int index)
+int AudioDeviceManager::deviceIndexToComboIndex(int pjsipIndex, bool isCapture) const
 {
+    // PJSIP 用 -1 表示默认播放设备，-2 表示默认采集设备
+    // 这些特殊值在我们的过滤列表中通常对应索引 0（第一个设备）
+    if (pjsipIndex < 0) {
+        return 0;
+    }
+    const QStringList& list = isCapture ? m_captureDevices : m_playbackDevices;
+    // PJSIP 的设备索引是全局的，但我们的列表是过滤后的，需要找到对应的位置
+    // 通过重新枚举来匹配设备名
     try {
         pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
-        adm.setCaptureDev(index);
-        m_currentCaptureDevice = index;
+        pjsua2::AudioDevInfoVector2 devs = adm.enumDev2();
+        if (pjsipIndex < static_cast<int>(devs.size())) {
+            QString name = QString::fromStdString(devs[pjsipIndex].name);
+            int idx = list.indexOf(name);
+            if (idx >= 0) return idx;
+        }
+    } catch (...) {}
+    return 0;
+}
+
+int AudioDeviceManager::comboIndexToDeviceIndex(int comboIndex, bool isCapture) const
+{
+    const QStringList& list = isCapture ? m_captureDevices : m_playbackDevices;
+    if (comboIndex < 0 || comboIndex >= list.size()) {
+        return isCapture ? -2 : -1;  // 默认设备
+    }
+    // 通过设备名反查 PJSIP 全局索引
+    try {
+        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+        pjsua2::AudioDevInfoVector2 devs = adm.enumDev2();
+        QString targetName = list[comboIndex];
+        for (unsigned i = 0; i < devs.size(); ++i) {
+            if (QString::fromStdString(devs[i].name) == targetName) {
+                return static_cast<int>(i);
+            }
+        }
+    } catch (...) {}
+    return isCapture ? -2 : -1;
+}
+
+void AudioDeviceManager::setCaptureDevice(int comboIndex)
+{
+    int pjsipIndex = comboIndexToDeviceIndex(comboIndex, true);
+    try {
+        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+        adm.setCaptureDev(pjsipIndex);
+        m_currentCaptureDevice = pjsipIndex;
         emit currentDeviceChanged();
-        LOG_INFO("Capture device set to: " + QString::number(index));
+        LOG_INFO("Capture device set to PJSIP index: " + QString::number(pjsipIndex));
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to set capture device: " + QString::fromStdString(err.reason));
     }
 }
 
-void AudioDeviceManager::setPlaybackDevice(int index)
+void AudioDeviceManager::setPlaybackDevice(int comboIndex)
 {
+    int pjsipIndex = comboIndexToDeviceIndex(comboIndex, false);
     try {
         pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
-        adm.setPlaybackDev(index);
-        m_currentPlaybackDevice = index;
+        adm.setPlaybackDev(pjsipIndex);
+        m_currentPlaybackDevice = pjsipIndex;
         emit currentDeviceChanged();
-        LOG_INFO("Playback device set to: " + QString::number(index));
+        LOG_INFO("Playback device set to PJSIP index: " + QString::number(pjsipIndex));
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to set playback device: " + QString::fromStdString(err.reason));
     }

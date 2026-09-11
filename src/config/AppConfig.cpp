@@ -104,6 +104,15 @@ void AppConfig::setAudioPlaybackDevice(int device)
     }
 }
 
+void AppConfig::setRingToneFile(const QString& file)
+{
+    if (m_ringToneFile != file) {
+        m_ringToneFile = file;
+        emit ringToneFileChanged();
+        save();
+    }
+}
+
 // ─── 视频 ────────────────────────────────────────────────────────────────────
 
 void AppConfig::setVideoCaptureDevice(int device)
@@ -295,6 +304,7 @@ void AppConfig::save()
 
     obj["audioCaptureDevice"]  = m_audioCaptureDevice;
     obj["audioPlaybackDevice"] = m_audioPlaybackDevice;
+    obj["ringToneFile"]        = m_ringToneFile;
     obj["videoCaptureDevice"]  = m_videoCaptureDevice;
 
     obj["enableG729"] = m_enableG729;
@@ -407,6 +417,7 @@ void AppConfig::load()
 
     m_audioCaptureDevice  = obj["audioCaptureDevice"].toInt(0);
     m_audioPlaybackDevice = obj["audioPlaybackDevice"].toInt(0);
+    m_ringToneFile        = obj["ringToneFile"].toString("ring.wav");
     m_videoCaptureDevice  = obj["videoCaptureDevice"].toInt(0);
 
     m_enableG729 = obj["enableG729"].toBool(true);
@@ -439,6 +450,7 @@ void AppConfig::load()
     emit autoAnswerDelayChanged();
     emit audioCaptureDeviceChanged();
     emit audioPlaybackDeviceChanged();
+    emit ringToneFileChanged();
     emit videoCaptureDeviceChanged();
     emit enableG729Changed();
     emit enableH264Changed();

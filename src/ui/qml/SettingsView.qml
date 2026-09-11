@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import QtMultimedia
 
 Item {
@@ -30,6 +31,20 @@ Item {
 
     // 当前选中的 Tab 索引
     property int currentTabIndex: 0
+
+    // ─── 铃声文件路径解析 ─────────────────────────────────────────
+    // 内置资源（如 "ring.wav"）→ qrc:/sounds/ring.wav
+    // 绝对路径（如 "/Users/xxx/custom.wav"）→ file:///Users/xxx/custom.wav
+    function resolveRingToneSource(fileName) {
+        if (fileName === "" || fileName === undefined) return ""
+        // 绝对路径
+        if (fileName.startsWith("/") || fileName.startsWith("file://")
+            || fileName.match(/^[A-Z]:\\/i)) {
+            return fileName.startsWith("file://") ? fileName : "file://" + fileName
+        }
+        // 内置资源
+        return "qrc:/sounds/" + fileName
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -432,9 +447,10 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "Device:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
                         ComboBox {
+                            id: playbackDeviceCombo
                             Layout.fillWidth: true
                             model: audioDeviceManager.playbackDevices
-                            currentIndex: audioDeviceManager.currentPlaybackDevice
+                            currentIndex: audioDeviceManager.playbackDeviceComboIndex
                             onActivated: audioDeviceManager.setPlaybackDevice(index)
                         }
                     }
@@ -466,9 +482,10 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "Device:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
                         ComboBox {
+                            id: captureDeviceCombo
                             Layout.fillWidth: true
                             model: audioDeviceManager.captureDevices
-                            currentIndex: audioDeviceManager.currentCaptureDevice
+                            currentIndex: audioDeviceManager.captureDeviceComboIndex
                             onActivated: audioDeviceManager.setCaptureDevice(index)
                         }
                     }
@@ -522,14 +539,70 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "File:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
                         TextField {
+                            id: ringToneField
                             Layout.fillWidth: true
-                            text: "ring.wav"
                             readOnly: true
+                            // 显示文件名（去掉路径）
+                            text: {
+                                var f = appConfig.ringToneFile
+                                if (f === "") return ""
+                                var idx = Math.max(f.lastIndexOf('/'), f.lastIndexOf('\\'))
+                                return idx >= 0 ? f.substring(idx + 1) : f
+                            }
                         }
+                        // 浏览文件按钮
+                        ToolButton {
+                            implicitWidth: 40
+                            implicitHeight: 40
+                            flat: true
+                            text: "\uD83D\uDCC1"
+                            font.pixelSize: 18
+                            onClicked: ringToneFileDialog.open()
+                        }
+                        // 播放/暂停按钮
                         Button {
-                            text: "\u25B6 Play"
-                            onClicked: console.log("Play ring tone")
+                            id: ringTonePlayBtn
+                            implicitWidth: 40
+                            implicitHeight: 40
+                            flat: true
+                            onClicked: {
+                                if (ringTonePlayer.playbackState === MediaPlayer.PlayingState) {
+                                    ringTonePlayer.pause()
+                                } else {
+                                    ringTonePlayer.source = resolveRingToneSource(appConfig.ringToneFile)
+                                    ringTonePlayer.play()
+                                }
+                            }
+
+                            contentItem: Label {
+                                text: ringTonePlayer.playbackState === MediaPlayer.PlayingState ? "\u23F8" : "\u25B6"
+                                font.pixelSize: 20
+                                color: primaryColor
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
                         }
+                    }
+
+                    // 文件选择对话框
+                    FileDialog {
+                        id: ringToneFileDialog
+                        title: "Select Ring Tone"
+                        nameFilters: ["Audio files (*.wav *.mp3 *.ogg *.flac *.aac)", "All files (*)"]
+                        onAccepted: {
+                            var filePath = selectedFile.toString()
+                            // 去掉 file:// 前缀
+                            if (filePath.startsWith("file://")) {
+                                filePath = filePath.substring(7)
+                            }
+                            appConfig.ringToneFile = filePath
+                        }
+                    }
+
+                    // 隐藏的 MediaPlayer 用于播放铃声预览
+                    MediaPlayer {
+                        id: ringTonePlayer
+                        audioOutput: AudioOutput {}
                     }
 
                     // ── Section: Echo Cancellation ─────────────────
