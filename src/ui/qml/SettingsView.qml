@@ -184,6 +184,7 @@ Item {
 
                                 // 注册状态指示点
                                 Rectangle {
+                                    id: regDot
                                     width: 10
                                     height: 10
                                     radius: 5
@@ -191,6 +192,11 @@ Item {
                                         if (regState === regStateRegistered) return successColor
                                         if (regState === regStateFailed) return errorColor
                                         return textSecondary
+                                    }
+
+                                    // Windows 上 color 绑定变化不触发立即重绘，用 Behavior 强制刷新
+                                    Behavior on color {
+                                        ColorAnimation { duration: 0 }
                                     }
                                 }
 

@@ -29,6 +29,11 @@ Rectangle {
                     if (accountManager.defaultAccountRegState === 3) return "#E74C3C"
                     return "#95A5A6"
                 }
+
+                // Windows 上 color 绑定变化不触发立即重绘，用 Behavior 强制刷新
+                Behavior on color {
+                    ColorAnimation { duration: 0 }
+                }
             }
 
             Label {
