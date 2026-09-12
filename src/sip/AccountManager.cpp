@@ -145,6 +145,10 @@ QString AccountManager::addAccount(const QString& server,
             }
             // 通知顶部状态栏刷新显示
             emit accountInfoChanged();
+            // 若是默认账号，通知 transport 变化（状态栏 URI 显示依赖）
+            if (acc->accountId() == m_defaultAccountId) {
+                emit defaultAccountTransportChanged();
+            }
         });
         m_accounts.append(acc);
         endInsertRows();
@@ -283,6 +287,10 @@ bool AccountManager::editAccount(const QString& oldAccountId,
             }
             // 通知顶部状态栏刷新显示
             emit accountInfoChanged();
+            // 若是默认账号，通知 transport 变化（状态栏 URI 显示依赖）
+            if (acc->accountId() == m_defaultAccountId) {
+                emit defaultAccountTransportChanged();
+            }
         });
 
         beginInsertRows(QModelIndex(), row, row);

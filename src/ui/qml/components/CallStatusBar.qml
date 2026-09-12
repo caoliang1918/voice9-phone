@@ -172,7 +172,7 @@ Rectangle {
             text: {
                 var id = accountManager.defaultAccountId
                 if (id === "") return "Not configured"
-                var transport = accountManager.defaultAccountTransport()
+                var transport = accountManager.defaultAccountTransport
                 var uri = "sip:" + id
                 if (transport !== "") {
                     uri += "(" + transport.toLowerCase() + ")"

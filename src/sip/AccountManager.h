@@ -29,6 +29,8 @@ class AccountManager : public QAbstractListModel
     // 默认外呼账号的注册状态（SipAccount::RegState 枚举值，无账号时为 Unregistered），
     // 供状态栏账号指示点绑定（注册/失败/切换默认账号时都会变化）
     Q_PROPERTY(int defaultAccountRegState READ defaultAccountRegState NOTIFY defaultAccountRegStateChanged)
+    // 默认外呼账号的传输协议（UDP/TCP/TLS），供状态栏 URI 显示绑定
+    Q_PROPERTY(QString defaultAccountTransport READ defaultAccountTransport NOTIFY defaultAccountTransportChanged)
 
 public:
     static constexpr int MaxAccounts = 32;
@@ -102,7 +104,7 @@ public:
     /**
      * @brief 取默认账号的传输协议（UDP/TCP/TLS），无账号返回空串
      */
-    Q_INVOKABLE QString defaultAccountTransport() const;
+    QString defaultAccountTransport() const;
 
     /**
      * @brief 编辑账号（重新配置；若 username/server 改变则替换为新账号）
@@ -129,6 +131,7 @@ signals:
     void defaultAccountIdChanged();
     void anyRegStateChanged();
     void defaultAccountRegStateChanged();
+    void defaultAccountTransportChanged();
     /**
      * @brief 任一账号注册状态变化（Application 汇总状态用）
      */
