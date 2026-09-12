@@ -13,10 +13,10 @@ ApplicationWindow {
     visible: true
     title: "Voice9 Phone"
 
-    // 关闭窗口时隐藏而非退出，程序继续在后台运行（类似 Linphone）
+    // 关闭窗口时隐藏到系统托盘，程序继续在后台运行（类似微信）
     onClosing: function(close) {
         close.accepted = false
-        mainWindow.hide()
+        trayManager.hideWindow()
     }
 
     Material.theme: Material.Light

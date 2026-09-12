@@ -300,6 +300,7 @@ void ApiServer::handleStatus(QTcpSocket* socket)
     resp["server"] = AppConfig::instance().sipServer();
     resp["udp_port"] = SipEndpoint::instance().udpPort();
     resp["tcp_port"] = SipEndpoint::instance().tcpPort();
+    resp["tls_port"] = SipEndpoint::instance().tlsPort();
     sendJson(socket, 200, "OK", resp);
 }
 

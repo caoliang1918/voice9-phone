@@ -308,6 +308,8 @@ else()
         endforeach()
         # Windows 系统库（PJSIP 网络/音频/视频后端依赖）
         list(APPEND _win_link_libs ws2_32 winmm ole32 dsound uuid avrt dxguid strmiids)
+        # PJSIP 静态库内嵌 DEFAULTLIB 指令引用 libssl/libcrypto，需添加搜索路径
+        target_link_directories(Voice9Phone PRIVATE ${PJSIP_LIB_DIR})
         target_link_libraries(Voice9Phone PRIVATE ${_win_link_libs})
     endif()
 endif()

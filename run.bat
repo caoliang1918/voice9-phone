@@ -100,6 +100,15 @@ REM Copy FFmpeg DLLs
 if exist "C:\ffmpeg\bin\*.dll" (
     copy /y "C:\ffmpeg\bin\*.dll" "%DEPLOY_DIR%\" >nul
 )
+REM Copy OpenSSL DLLs (TLS transport)
+for %%p in ("C:\Program Files\OpenSSL-Win64\bin" "C:\OpenSSL-Win64\bin") do (
+    if exist "%%~p\libssl-*.dll" (
+        copy /y "%%~p\libssl-*.dll" "%DEPLOY_DIR%\" >nul
+        copy /y "%%~p\libcrypto-*.dll" "%DEPLOY_DIR%\" >nul
+        goto :openssl_deployed
+    )
+)
+:openssl_deployed
 
 call :log_info "Build completed successfully"
 goto :eof

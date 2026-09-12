@@ -38,7 +38,9 @@ void TrayManager::setupTrayIcon()
     m_trayIcon->setIcon(QApplication::windowIcon());
     m_trayIcon->setToolTip(QStringLiteral("Voice9 Phone"));
     m_trayIcon->setContextMenu(m_trayMenu);
-    // m_trayIcon->show();  // 不在菜单栏显示托盘图标
+#ifdef Q_OS_WIN
+    m_trayIcon->show();  // Windows 上显示托盘图标，关闭窗口后用户可通过托盘恢复
+#endif
 
     connect(m_trayIcon, &QSystemTrayIcon::activated,
             this, &TrayManager::onTrayActivated);
@@ -58,6 +60,12 @@ void TrayManager::hideWindow()
 {
     if (m_window) {
         m_window->hide();
+#ifdef Q_OS_WIN
+        m_trayIcon->showMessage(
+            QStringLiteral("Voice9 Phone"),
+            QStringLiteral("\u7a97\u53e3\u5df2\u6700\u5c0f\u5316\u5230\u7cfb\u7edf\u6258\u76d8\uff0c\u53cc\u51fb\u56fe\u6807\u53ef\u6062\u590d\u7a97\u53e3"),
+            QSystemTrayIcon::Information, 2000);
+#endif
     }
 }
 

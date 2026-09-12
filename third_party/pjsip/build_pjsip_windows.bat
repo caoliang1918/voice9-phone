@@ -187,7 +187,19 @@ if not defined OPENSSL_DIR (
     echo         https://slproweb.com/products/Win32OpenSSL.html
     echo         (or set the OPENSSL_DIR environment variable) and re-run this script.
 ) else (
-    echo [6/10] OpenSSL: %OPENSSL_DIR%
+    echo [6/10] OpenSSL: !OPENSSL_DIR!
+    REM Detect library subdirectory (flat layout vs VC/x64/MD layout)
+    set OPENSSL_LIB_DIR=
+    if exist "!OPENSSL_DIR!\lib\libssl.lib" (
+        set OPENSSL_LIB_DIR=!OPENSSL_DIR!\lib
+    ) else if exist "!OPENSSL_DIR!\lib\VC\x64\MD\libssl.lib" (
+        set OPENSSL_LIB_DIR=!OPENSSL_DIR!\lib\VC\x64\MD
+    )
+    if defined OPENSSL_LIB_DIR (
+        echo [6/10] OpenSSL libs: !OPENSSL_LIB_DIR!
+    ) else (
+        echo [6/10] [WARN] OpenSSL libs not found under !OPENSSL_DIR!
+    )
 )
 
 REM ---- 7. write config_site.h ----
@@ -215,6 +227,10 @@ echo [7/10] Writing config_site.h...
     echo #define PJMEDIA_HAS_BCG729 1
     echo /* Opus codec enabled (opus compiled above) */
     echo #define PJMEDIA_HAS_OPUS_CODEC 1
+    echo /* Enable SSL/TLS socket support */
+    echo #define PJ_HAS_SSL_SOCK 1
+    echo /* Use OpenSSL as SSL backend */
+    echo #define PJ_SSL_SOCK_IMP PJ_SSL_SOCK_IMP_OPENSSL
 ) > "%PJSIP_SRC_DIR%\pjlib\include\pj\config_site.h"
 
 REM ---- 8. write Directory.Build.props (MSBuild auto-loads it) ----
@@ -227,7 +243,7 @@ if exist "%FFMPEG_DIR%\include" (
 )
 if defined OPENSSL_DIR (
     set PROPS_INC=!PROPS_INC!%OPENSSL_DIR%\include;
-    set PROPS_LIB=!PROPS_LIB!%OPENSSL_DIR%\lib;
+    if defined OPENSSL_LIB_DIR set PROPS_LIB=!PROPS_LIB%!OPENSSL_LIB_DIR!;
 )
 (
     echo ^<Project^>
@@ -281,10 +297,17 @@ for %%L in (pjsua2 pjsua pjsip-ua pjsip-simple pjsip pjmedia-codec pjmedia-video
     )
 )
 
-REM OpenSSL libs (renamed to plain names; CMake finds them as ssl/crypto)
-if defined OPENSSL_DIR (
-    if exist "%OPENSSL_DIR%\lib\libssl.lib"    copy /y "%OPENSSL_DIR%\lib\libssl.lib"    "%INSTALL_DIR%\lib\ssl.lib"    >nul
-    if exist "%OPENSSL_DIR%\lib\libcrypto.lib" copy /y "%OPENSSL_DIR%\lib\libcrypto.lib" "%INSTALL_DIR%\lib\crypto.lib" >nul
+REM OpenSSL libs - provide both CMake-friendly names (ssl/crypto) and DEFAULTLIB names (libssl/libcrypto)
+REM PJSIP static libs embed DEFAULTLIB directives referencing libssl.lib/libcrypto.lib
+if defined OPENSSL_LIB_DIR (
+    if exist "!OPENSSL_LIB_DIR!\libssl.lib" (
+        copy /y "!OPENSSL_LIB_DIR!\libssl.lib"    "%INSTALL_DIR%\lib\ssl.lib"       >nul
+        copy /y "!OPENSSL_LIB_DIR!\libssl.lib"    "%INSTALL_DIR%\lib\libssl.lib"    >nul
+    )
+    if exist "!OPENSSL_LIB_DIR!\libcrypto.lib" (
+        copy /y "!OPENSSL_LIB_DIR!\libcrypto.lib" "%INSTALL_DIR%\lib\crypto.lib"    >nul
+        copy /y "!OPENSSL_LIB_DIR!\libcrypto.lib" "%INSTALL_DIR%\lib\libcrypto.lib" >nul
+    )
 )
 
 REM runtime DLLs (ffmpeg + openssl) - copy next to Voice9Phone.exe at deploy time

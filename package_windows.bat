@@ -98,14 +98,25 @@ if errorlevel 1 (
 echo   Qt runtime deployed.
 echo.
 
-REM ── 3. 复制 FFmpeg DLL ───────────────────────────────────────────────
-echo [3/4] Copying FFmpeg DLLs...
+REM ── 3. 复制 FFmpeg + OpenSSL DLL ─────────────────────────────────────
+echo [3/4] Copying runtime DLLs...
 if exist "C:\ffmpeg\bin\*.dll" (
     copy /y "C:\ffmpeg\bin\*.dll" "%RELEASE_DIR%\" >nul
     echo   FFmpeg DLLs copied.
 ) else (
     echo [WARN] FFmpeg not found at C:\ffmpeg
 )
+REM OpenSSL DLLs (TLS transport support)
+for %%p in ("C:\Program Files\OpenSSL-Win64\bin" "C:\OpenSSL-Win64\bin") do (
+    if exist "%%~p\libssl-*.dll" (
+        copy /y "%%~p\libssl-*.dll" "%RELEASE_DIR%\" >nul
+        copy /y "%%~p\libcrypto-*.dll" "%RELEASE_DIR%\" >nul
+        echo   OpenSSL DLLs copied from %%~p
+        goto :openssl_done
+    )
+)
+echo [WARN] OpenSSL DLLs not found - TLS transport will be unavailable
+:openssl_done
 echo.
 
 REM ── 4. Inno Setup 生成安装包 ─────────────────────────────────────────
