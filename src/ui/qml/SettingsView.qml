@@ -548,13 +548,8 @@ Item {
                             id: ringToneField
                             Layout.fillWidth: true
                             readOnly: true
-                            // 显示文件名（去掉路径）
-                            text: {
-                                var f = appConfig.ringToneFile
-                                if (f === "") return ""
-                                var idx = Math.max(f.lastIndexOf('/'), f.lastIndexOf('\\'))
-                                return idx >= 0 ? f.substring(idx + 1) : f
-                            }
+                            // 显示完整文件路径
+                            text: appConfig.ringToneFile
                         }
                         // 浏览文件按钮
                         ToolButton {

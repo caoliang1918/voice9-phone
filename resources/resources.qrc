@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file>sounds/ring.wav</file>
+        <file>sounds/ring_ring.wav</file>
         <file>sounds/dtmf/dtmf_0.wav</file>
         <file>sounds/dtmf/dtmf_1.wav</file>
         <file>sounds/dtmf/dtmf_2.wav</file>

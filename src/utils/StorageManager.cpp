@@ -1,4 +1,5 @@
 #include "StorageManager.h"
+#include "Logger.h"
 
 #include <QDir>
 #include <QFile>
@@ -37,6 +38,37 @@ QString StorageManager::recordRootDir()
         dir.mkpath(".");
     }
     return path;
+}
+
+QString StorageManager::soundsDir()
+{
+    QString path = baseDir() + "/sounds";
+    QDir dir(path);
+    if (!dir.exists()) {
+        dir.mkpath(".");
+    }
+    return path;
+}
+
+void StorageManager::copyBundledSounds()
+{
+    QString dstDir = soundsDir();
+    // 需要复制的铃声文件列表（必须在 resources.qrc 中注册）
+    QStringList files = {"ring.wav", "ring_ring.wav"};
+
+    for (const QString& fileName : files) {
+        QString dstPath = dstDir + "/" + fileName;
+        // 不覆盖已有文件（用户可能已自定义）
+        if (QFile::exists(dstPath)) {
+            continue;
+        }
+        QString srcPath = ":/sounds/" + fileName;
+        if (QFile::copy(srcPath, dstPath)) {
+            LOG_INFO("Copied bundled sound: " + fileName + " -> " + dstPath);
+        } else {
+            LOG_WARNING("Failed to copy bundled sound: " + fileName);
+        }
+    }
 }
 
 QString StorageManager::logFilePath()

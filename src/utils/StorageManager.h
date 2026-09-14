@@ -31,6 +31,16 @@ public:
     static QString recordRootDir();
 
     /**
+     * @brief 铃声目录 (~/Documents/voice9-phone/sounds)
+     */
+    static QString soundsDir();
+
+    /**
+     * @brief 将 Qt 资源中的铃声文件复制到 sounds 目录（不覆盖已有文件）
+     */
+    static void copyBundledSounds();
+
+    /**
      * @brief 当前活动日志文件路径（固定名 voice9-phone.log）
      */
     static QString logFilePath();

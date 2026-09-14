@@ -43,6 +43,9 @@ bool Application::initialize()
     // 启动时清理超过保留期的录音（30 天）
     StorageManager::cleanupRecordings(30);
 
+    // 将 Qt 资源中的铃声文件复制到存储目录（不覆盖已有文件）
+    StorageManager::copyBundledSounds();
+
     // 2. 加载配置
     AppConfig::instance().load();
 

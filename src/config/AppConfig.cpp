@@ -1,5 +1,6 @@
 #include "AppConfig.h"
 #include "utils/Logger.h"
+#include "utils/StorageManager.h"
 
 AppConfig::AppConfig(QObject* parent)
     : QObject(parent)
@@ -417,7 +418,17 @@ void AppConfig::load()
 
     m_audioCaptureDevice  = obj["audioCaptureDevice"].toInt(0);
     m_audioPlaybackDevice = obj["audioPlaybackDevice"].toInt(0);
-    m_ringToneFile        = obj["ringToneFile"].toString("ring.wav");
+
+    // 默认铃声：使用存储目录中的文件
+    QString defaultRingTone = StorageManager::soundsDir() + "/ring.wav";
+    QString savedRingTone = obj["ringToneFile"].toString("");
+    // 旧版本默认值为 "ring.wav"，迁移为新路径
+    if (savedRingTone.isEmpty() || savedRingTone == "ring.wav") {
+        m_ringToneFile = defaultRingTone;
+    } else {
+        m_ringToneFile = savedRingTone;
+    }
+
     m_videoCaptureDevice  = obj["videoCaptureDevice"].toInt(0);
 
     m_enableG729 = obj["enableG729"].toBool(true);
