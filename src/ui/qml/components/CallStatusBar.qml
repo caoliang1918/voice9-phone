@@ -50,6 +50,9 @@ Rectangle {
                 implicitWidth: currentLabel.implicitWidth + 6
                 implicitHeight: 30
 
+                // 版本号：accountInfoChanged 时递增，强制菜单重建以刷新 displayName
+                property int _version: 0
+
                 function displayNameAt(i) {
                     return accountManager.displayNameAt(i)
                 }
@@ -87,6 +90,14 @@ Rectangle {
                         currentLabel.text = accountManager.count > 0
                                               ? accountSwitcher.displayNameAt(accountSwitcher.defaultIndex())
                                               : "";
+                        // 递增版本号，强制 Menu 重建以刷新 displayName
+                        accountSwitcher._version++;
+                    }
+                    function onDefaultAccountIdChanged() {
+                        // 切换默认账号时刷新标签文本
+                        currentLabel.text = accountManager.count > 0
+                                              ? accountSwitcher.displayNameAt(accountSwitcher.defaultIndex())
+                                              : "";
                     }
                 }
 
@@ -110,16 +121,12 @@ Rectangle {
                     topPadding: 2
                     bottomPadding: 2
 
-                    contentItem: ListView {
-                        id: menuListView
-                        implicitHeight: Math.min(accountManager.count, 8) * 34
-                        clip: true
-                        model: accountManager.count
-
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                        delegate: MenuItem {
-                            width: menuListView.width
+                    // 版本号变化时重建菜单内容，确保 displayName 是最新的
+                    // 用数组 model：_version 变化时数组引用改变，强制 Repeater 重建
+                    Repeater {
+                        model: [accountSwitcher._version, accountManager.count]
+                        MenuItem {
+                            width: accountMenu.width
                             text: accountSwitcher.displayNameAt(index)
                             font.pixelSize: 13
                             font.bold: index === accountSwitcher.defaultIndex()
