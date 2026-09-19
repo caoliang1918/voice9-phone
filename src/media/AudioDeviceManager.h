@@ -23,6 +23,7 @@ class AudioDeviceManager : public QObject
     // ComboBox 使用的 0-based 索引（自动处理 PJSIP -1/-2 默认设备映射）
     Q_PROPERTY(int captureDeviceComboIndex    READ captureDeviceComboIndex    NOTIFY devicesChanged)
     Q_PROPERTY(int playbackDeviceComboIndex   READ playbackDeviceComboIndex   NOTIFY devicesChanged)
+    Q_PROPERTY(int ringerDeviceComboIndex     READ ringerDeviceComboIndex     NOTIFY devicesChanged)
     Q_PROPERTY(int captureLevel            READ captureLevel            NOTIFY captureLevelChanged)
     Q_PROPERTY(int playbackLevel           READ playbackLevel           NOTIFY playbackLevelChanged)
     Q_PROPERTY(bool echoCancellation       READ echoCancellation WRITE setEchoCancellation NOTIFY echoCancellationChanged)
@@ -59,6 +60,7 @@ public:
     // ComboBox 使用的 0-based 索引（自动处理 PJSIP -1/-2 默认设备映射）
     int captureDeviceComboIndex() const  { return deviceIndexToComboIndex(m_currentCaptureDevice, true); }
     int playbackDeviceComboIndex() const { return deviceIndexToComboIndex(m_currentPlaybackDevice, false); }
+    int ringerDeviceComboIndex() const   { return deviceIndexToComboIndex(m_currentRingerDevice, false); }
 
     /**
      * @brief 将 PJSIP 设备索引转换为 ComboBox 列表索引
@@ -94,6 +96,11 @@ public:
     Q_INVOKABLE void setPlaybackDevice(int index);
 
     /**
+     * @brief 设置铃声播放设备
+     */
+    Q_INVOKABLE void setRingerDevice(int index);
+
+    /**
      * @brief 设置扬声器静音
      */
     Q_INVOKABLE void setSpeakerMute(bool mute);
@@ -102,6 +109,17 @@ public:
      * @brief 设置麦克风静音
      */
     Q_INVOKABLE void setMicrophoneMute(bool mute);
+
+    /**
+     * @brief 预览铃声（通过选定设备播放，返回是否成功）
+     * @param filePath 铃声文件路径（绝对路径或 qrc: 资源路径）
+     */
+    Q_INVOKABLE bool previewRingTone(const QString& filePath);
+
+    /**
+     * @brief 停止铃声预览
+     */
+    Q_INVOKABLE void stopRingTonePreview();
 
     /**
      * @brief 启动/停止音频电平监测（麦克风采集 + 扬声器播放）
@@ -126,6 +144,7 @@ private:
     QStringList m_playbackDevices;
     int m_currentCaptureDevice = 0;
     int m_currentPlaybackDevice = 0;
+    int m_currentRingerDevice = 0;  // 铃声播放设备索引
     int m_captureLevel = 0;
     int m_playbackLevel = 0;
     bool m_speakerMuted = false;

@@ -4,7 +4,11 @@
 
 #include <pjsua-lib/pjsua.h>
 
+#include <QFile>
+#include <QTemporaryFile>
+#include <QThread>
 #include <vector>
+#include <memory>
 
 AudioDeviceManager::AudioDeviceManager(QObject* parent)
     : QObject(parent)
@@ -114,6 +118,14 @@ void AudioDeviceManager::setCaptureDevice(int comboIndex)
         pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
         adm.setCaptureDev(pjsipIndex);
         m_currentCaptureDevice = pjsipIndex;
+
+        // macOS CoreAudio 后端不会自动重新打开声卡，需要强制重启
+        int pbIdx = adm.getPlaybackDev();
+        pj_status_t status = pjsua_set_snd_dev(pjsipIndex, pbIdx);
+        if (status != PJ_SUCCESS) {
+            LOG_WARNING("pjsua_set_snd_dev after capture switch: " + QString::number(status));
+        }
+
         emit currentDeviceChanged();
         LOG_INFO("Capture device set to PJSIP index: " + QString::number(pjsipIndex));
     } catch (const pjsua2::Error& err) {
@@ -128,11 +140,25 @@ void AudioDeviceManager::setPlaybackDevice(int comboIndex)
         pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
         adm.setPlaybackDev(pjsipIndex);
         m_currentPlaybackDevice = pjsipIndex;
+
+        // macOS CoreAudio 后端不会自动重新打开声卡，需要强制重启
+        int capIdx = adm.getCaptureDev();
+        pj_status_t status = pjsua_set_snd_dev(capIdx, pjsipIndex);
+        if (status != PJ_SUCCESS) {
+            LOG_WARNING("pjsua_set_snd_dev after playback switch: " + QString::number(status));
+        }
+
         emit currentDeviceChanged();
         LOG_INFO("Playback device set to PJSIP index: " + QString::number(pjsipIndex));
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to set playback device: " + QString::fromStdString(err.reason));
     }
+}
+
+void AudioDeviceManager::setRingerDevice(int comboIndex)
+{
+    m_currentRingerDevice = comboIndexToDeviceIndex(comboIndex, false);
+    LOG_INFO("Ringer device set to PJSIP index: " + QString::number(m_currentRingerDevice));
 }
 
 void AudioDeviceManager::setSpeakerMute(bool mute)
@@ -273,5 +299,122 @@ void AudioDeviceManager::updateLevels()
     if (m_playbackLevel != playbackLevel) {
         m_playbackLevel = playbackLevel;
         emit playbackLevelChanged();
+    }
+}
+
+// ─── 铃声预览（通过 PJSIP conference bridge 路由到选定设备）───────────────────
+
+// 铃声预览状态（文件播放器 ID + 会议桥端口，用于停止时清理）
+static pjsua_player_id s_ringPlayerId = PJSUA_INVALID_ID;
+static pjsua_conf_port_id s_ringConfPort = -1;
+
+bool AudioDeviceManager::previewRingTone(const QString& filePath)
+{
+    // 先停止之前的预览
+    stopRingTonePreview();
+
+    if (filePath.isEmpty()) {
+        LOG_WARNING("previewRingTone: empty file path");
+        return false;
+    }
+
+    try {
+        // 解析文件路径：qrc: 资源需要写到临时文件，PJSIP file player 不支持 qrc:
+        // file:// 前缀需要去掉，PJSIP 只接受普通文件路径
+        QString actualPath = filePath;
+        if (actualPath.startsWith("file://")) {
+            actualPath = actualPath.mid(7);  // 去掉 "file://" 前缀
+        }
+        std::unique_ptr<QTemporaryFile> tmpFile;
+        if (actualPath.startsWith("qrc:") || actualPath.startsWith(":/")) {
+            QFile resFile(filePath);
+            if (!resFile.open(QIODevice::ReadOnly)) {
+                LOG_ERROR("previewRingTone: failed to open resource: " + filePath);
+                return false;
+            }
+            tmpFile = std::make_unique<QTemporaryFile>();
+            tmpFile->setAutoRemove(true);
+            if (!tmpFile->open()) {
+                LOG_ERROR("previewRingTone: failed to create temp file");
+                return false;
+            }
+            tmpFile->write(resFile.readAll());
+            tmpFile->flush();
+            actualPath = tmpFile->fileName();
+            // tmpFile 析构时自动删除
+        }
+
+        // 用 PJSIP C API 创建文件播放器
+        // 注意：必须先保存 QByteArray，否则 toUtf8() 临时对象销毁后指针失效
+        QByteArray pathBytes = actualPath.toUtf8();
+        pj_str_t pjPath;
+        pjPath.ptr = pathBytes.data();
+        pjPath.slen = pathBytes.size();
+
+        // 调试：检查文件是否存在
+        if (!QFile::exists(actualPath)) {
+            LOG_ERROR("previewRingTone: file does not exist: " + actualPath);
+            return false;
+        }
+        LOG_INFO("previewRingTone: opening file: " + actualPath + " (" + QString::number(pathBytes.size()) + " bytes)");
+
+        pjsua_player_id playerId = PJSUA_INVALID_ID;
+        pj_status_t status = pjsua_player_create(&pjPath, 0, &playerId);
+        if (status != PJ_SUCCESS) {
+            LOG_ERROR("previewRingTone: pjsua_player_create failed: " + QString::number(status) + " for path: " + actualPath);
+            return false;
+        }
+
+        // 获取文件播放器的会议桥端口
+        pjsua_conf_port_id filePort = pjsua_player_get_conf_port(playerId);
+
+        // 获取当前播放设备的会议桥端口
+        // 注意：必须在 pjsua_set_snd_dev 之后重新获取，确保拿到新设备的端口
+        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+
+        // 等待声卡活跃（设备切换是异步的）
+        int retry = 0;
+        while (!pjsua_snd_is_active() && retry < 20) {
+            QThread::msleep(50);
+            retry++;
+        }
+
+        pjsua_conf_port_id ringerPort = adm.getPlaybackDevMedia().getPortId();
+        LOG_INFO("previewRingTone: ringer port=" + QString::number(ringerPort) +
+                 ", snd_active=" + QString::number(pjsua_snd_is_active() ? 1 : 0));
+
+        // 连接：file player → playback device（通过会议桥）
+        status = pjsua_conf_connect(filePort, ringerPort);
+        if (status != PJ_SUCCESS) {
+            LOG_ERROR("previewRingTone: pjsua_conf_connect failed: " + QString::number(status));
+            pjsua_player_destroy(playerId);
+            return false;
+        }
+
+        s_ringPlayerId = playerId;
+        s_ringConfPort = filePort;
+
+        LOG_INFO("previewRingTone: playing through port=" + QString::number(ringerPort));
+        return true;
+
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("previewRingTone: " + QString::fromStdString(err.reason));
+        return false;
+    }
+}
+
+void AudioDeviceManager::stopRingTonePreview()
+{
+    if (s_ringPlayerId != PJSUA_INVALID_ID) {
+        if (s_ringConfPort != -1) {
+            // 断开会议桥连接
+            pjsua_conf_disconnect(s_ringConfPort,
+                                  pjsua2::Endpoint::instance().audDevManager()
+                                      .getPlaybackDevMedia().getPortId());
+        }
+        pjsua_player_destroy(s_ringPlayerId);
+        s_ringPlayerId = PJSUA_INVALID_ID;
+        s_ringConfPort = -1;
+        LOG_INFO("previewRingTone: stopped");
     }
 }

@@ -414,7 +414,7 @@ Item {
             }
 
             // ════════════════════════════════════════════════════════
-            // Tab 1: Audio
+            // Tab 1: Audio（参考 Linphone Audio parameters 两栏表单布局）
             // ════════════════════════════════════════════════════════
             Flickable {
                 contentHeight: audioContent.height + 32
@@ -425,99 +425,116 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 24
-                    spacing: 24
+                    anchors.margins: 16
+                    spacing: 18
 
                     Label {
-                        text: "Audio Settings"
-                        font.pixelSize: 22
-                        font.bold: true
-                        color: textPrimary
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 1
-                        color: dividerColor
-                    }
-
-                    // ── Section: Playback ──────────────────────────
-                    Label {
-                        text: "Playback"
+                        text: "Audio parameters"
                         font.pixelSize: 16
                         font.bold: true
                         color: primaryColor
                     }
 
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 2
+                        color: primaryColor
+                    }
+
+                    readonly property int labelWidth: 150
+                    readonly property int controlWidth: 500
+
+                    // ── Playback device ──
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: "Device:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
+                        spacing: 12
+                        Label {
+                            text: "Playback device"
+                            color: textPrimary
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: audioContent.labelWidth
+                        }
                         ComboBox {
-                            id: playbackDeviceCombo
-                            Layout.fillWidth: true
+                            Layout.preferredWidth: audioContent.controlWidth
+                            implicitHeight: 34
                             model: audioDeviceManager.playbackDevices
                             currentIndex: audioDeviceManager.playbackDeviceComboIndex
                             onActivated: audioDeviceManager.setPlaybackDevice(index)
                         }
                     }
 
+                    // ── Playback gain ──
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: "Volume:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
+                        spacing: 12
+                        Label {
+                            text: "Playback gain"
+                            color: textPrimary
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: audioContent.labelWidth
+                        }
                         Slider {
-                            Layout.fillWidth: true
+                            Layout.preferredWidth: audioContent.controlWidth
+                            implicitHeight: 20
                             from: 0; to: 100; value: 80
                         }
-                        Label {
-                            text: "80%"
-                            color: textSecondary
-                            font.pixelSize: 12
-                            Layout.preferredWidth: 40
-                        }
                     }
 
-                    // ── Section: Capture ────────────────────────────
-                    Label {
-                        text: "Capture"
-                        font.pixelSize: 16
-                        font.bold: true
-                        color: primaryColor
-                    }
-
+                    // ── Capture device ──
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: "Device:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
+                        spacing: 12
+                        Label {
+                            text: "Capture device"
+                            color: textPrimary
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: audioContent.labelWidth
+                        }
                         ComboBox {
-                            id: captureDeviceCombo
-                            Layout.fillWidth: true
+                            Layout.preferredWidth: audioContent.controlWidth
+                            implicitHeight: 34
                             model: audioDeviceManager.captureDevices
                             currentIndex: audioDeviceManager.captureDeviceComboIndex
                             onActivated: audioDeviceManager.setCaptureDevice(index)
                         }
                     }
 
+                    // ─ Capture gain ──
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: "Gain:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 0; to: 100; value: 80
-                        }
+                        spacing: 12
                         Label {
-                            text: "80%"
-                            color: textSecondary
-                            font.pixelSize: 12
-                            Layout.preferredWidth: 40
+                            text: "Capture gain"
+                            color: textPrimary
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: audioContent.labelWidth
+                        }
+                        Slider {
+                            Layout.preferredWidth: audioContent.controlWidth
+                            implicitHeight: 20
+                            from: 0; to: 100; value: 80
                         }
                     }
 
+                    // ─ Capture level ──
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: "Level:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
+                        spacing: 12
+                        Label {
+                            text: "Capture level"
+                            color: textPrimary
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: audioContent.labelWidth
+                        }
                         Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 12
-                            radius: 6
+                            Layout.preferredWidth: audioContent.controlWidth
+                            Layout.preferredHeight: 14
+                            radius: 7
                             color: "#E0E0E0"
 
                             Rectangle {
@@ -525,7 +542,7 @@ Item {
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom
                                 width: parent.width * (audioDeviceManager.captureLevel / 100)
-                                radius: 6
+                                radius: 7
                                 color: audioDeviceManager.captureLevel > 80 ? errorColor :
                                        audioDeviceManager.captureLevel > 50 ? warningColor : successColor
                                 Behavior on width { NumberAnimation { duration: 100 } }
@@ -533,66 +550,90 @@ Item {
                         }
                     }
 
-                    // ── Section: Ring Tone ──────────────────────────
-                    Label {
-                        text: "Ring Tone"
-                        font.pixelSize: 16
-                        font.bold: true
-                        color: primaryColor
-                    }
-
+                    // ── Ringer device ──
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: "File:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
+                        spacing: 12
+                        Label {
+                            text: "Ringer device"
+                            color: textPrimary
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: audioContent.labelWidth
+                        }
+                        ComboBox {
+                            Layout.preferredWidth: audioContent.controlWidth
+                            implicitHeight: 34
+                            model: audioDeviceManager.playbackDevices
+                            currentIndex: audioDeviceManager.ringerDeviceComboIndex
+                            onActivated: audioDeviceManager.setRingerDevice(index)
+                        }
+                    }
+
+                    // ─ Ring（文件路径 + 浏览 + 圆形播放按钮） ──
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+                        Label {
+                            text: "Ring"
+                            color: textPrimary
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: audioContent.labelWidth
+                        }
                         TextField {
-                            id: ringToneField
-                            Layout.fillWidth: true
+                            Layout.preferredWidth: audioContent.controlWidth - 40
+                            implicitHeight: 34
                             readOnly: true
-                            // 显示完整文件路径
                             text: appConfig.ringToneFile
                         }
-                        // 浏览文件按钮
                         ToolButton {
-                            implicitWidth: 40
-                            implicitHeight: 40
+                            implicitWidth: 34
+                            implicitHeight: 34
                             flat: true
                             text: "\uD83D\uDCC1"
-                            font.pixelSize: 18
+                            font.pixelSize: 14
                             onClicked: ringToneFileDialog.open()
                         }
-                        // 播放/暂停按钮
-                        Button {
-                            id: ringTonePlayBtn
-                            implicitWidth: 40
-                            implicitHeight: 40
-                            flat: true
-                            onClicked: {
-                                if (ringTonePlayer.playbackState === MediaPlayer.PlayingState) {
-                                    ringTonePlayer.pause()
-                                } else {
-                                    ringTonePlayer.source = resolveRingToneSource(appConfig.ringToneFile)
-                                    ringTonePlayer.play()
+                        Rectangle {
+                            implicitWidth: 38
+                            implicitHeight: 38
+                            radius: 19
+                            color: ringTonePlayBtn.isPlaying ? "#78909C" : "#90A4AE"
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (ringTonePlayBtn.isPlaying) {
+                                        audioDeviceManager.stopRingTonePreview()
+                                        ringTonePlayBtn.isPlaying = false
+                                    } else {
+                                        var source = resolveRingToneSource(appConfig.ringToneFile)
+                                        if (audioDeviceManager.previewRingTone(source)) {
+                                            ringTonePlayBtn.isPlaying = true
+                                        }
+                                    }
                                 }
                             }
 
-                            contentItem: Label {
-                                text: ringTonePlayer.playbackState === MediaPlayer.PlayingState ? "\u23F8" : "\u25B6"
-                                font.pixelSize: 20
-                                color: primaryColor
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
+                            Label {
+                                anchors.centerIn: parent
+                                text: ringTonePlayBtn.isPlaying ? "\u23F8" : "\u25B6"
+                                font.pixelSize: 16
+                                color: "white"
+                                x: text === "\u25B6" ? 2 : 0
                             }
                         }
+                        Item { id: ringTonePlayBtn; property bool isPlaying: false }
                     }
 
-                    // 文件选择对话框
                     FileDialog {
                         id: ringToneFileDialog
                         title: "Select Ring Tone"
                         nameFilters: ["Audio files (*.wav *.mp3 *.ogg *.flac *.aac)", "All files (*)"]
                         onAccepted: {
                             var filePath = selectedFile.toString()
-                            // 去掉 file:// 前缀
                             if (filePath.startsWith("file://")) {
                                 filePath = filePath.substring(7)
                             }
@@ -600,29 +641,29 @@ Item {
                         }
                     }
 
-                    // 隐藏的 MediaPlayer 用于播放铃声预览
-                    MediaPlayer {
-                        id: ringTonePlayer
-                        audioOutput: AudioOutput {}
-                    }
-
-                    // ── Section: Echo Cancellation ─────────────────
-                    Label {
-                        text: "Echo Cancellation"
-                        font.pixelSize: 16
-                        font.bold: true
-                        color: primaryColor
-                    }
-
+                    // ── Enable echo cancellation + Calibration ──
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: "Enable:"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
+                        spacing: 12
+                        Label {
+                            text: "Enable echo cancellation"
+                            color: textPrimary
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: audioContent.labelWidth
+                        }
                         Switch {
                             checked: audioDeviceManager.echoCancellation
                             onToggled: audioDeviceManager.setEchoCancellation(checked)
                         }
                         Button {
-                            text: "Calibrate"
+                            text: "Calibration"
+                            font.pixelSize: 13
+                            font.bold: true
+                            implicitHeight: 36
+                            implicitWidth: 110
+                            Material.background: primaryColor
+                            Material.foreground: "white"
                             onClicked: console.log("Start echo calibration")
                         }
                     }
@@ -643,34 +684,45 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 24
-                    spacing: 24
+                    anchors.margins: 16
+                    spacing: 18
 
                     Label {
                         text: "Video Settings"
-                        font.pixelSize: 22
+                        font.pixelSize: 16
                         font.bold: true
-                        color: textPrimary
+                        color: primaryColor
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 1
-                        color: dividerColor
+                        height: 2
+                        color: primaryColor
                     }
+
+                    readonly property int labelWidth: 150
+                    readonly property int controlWidth: 500
 
                     Label {
                         text: "Camera"
-                        font.pixelSize: 16
+                        font.pixelSize: 14
                         font.bold: true
                         color: primaryColor
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: "Device:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
+                        spacing: 12
+                        Label {
+                            text: "Device:"
+                            color: textPrimary
+                            font.pixelSize: 13
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: videoContent.labelWidth
+                        }
                         ComboBox {
-                            Layout.fillWidth: true
+                            Layout.preferredWidth: videoContent.controlWidth
+                            implicitHeight: 34
                             model: videoDeviceManager.cameraDevices
                             currentIndex: videoDeviceManager.currentCameraDevice
                             onActivated: videoDeviceManager.setCameraDevice(index)
@@ -693,26 +745,29 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 24
-                    spacing: 24
+                    anchors.margins: 16
+                    spacing: 18
 
                     Label {
                         text: "Network Settings"
-                        font.pixelSize: 22
+                        font.pixelSize: 16
                         font.bold: true
-                        color: textPrimary
+                        color: primaryColor
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 1
-                        color: dividerColor
+                        height: 2
+                        color: primaryColor
                     }
+
+                    readonly property int labelWidth: 150
+                    readonly property int controlWidth: 500
 
                     // ── Section: DTMF ──────────────────────────────
                     Label {
                         text: "DTMF"
-                        font.pixelSize: 16
+                        font.pixelSize: 14
                         font.bold: true
                         color: primaryColor
                     }
@@ -757,10 +812,10 @@ Item {
                         }
                     }
 
-                    // ── Section: Encryption ────────────────────────
+                    // ── Section: Encryption ───────────────────────
                     Label {
                         text: "Media Encryption"
-                        font.pixelSize: 16
+                        font.pixelSize: 14
                         font.bold: true
                         color: primaryColor
                     }
@@ -769,6 +824,7 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "Encryption:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
                         ComboBox {
+                            implicitHeight: 34
                             model: ["None", "SRTP", "ZRTP", "DTLS"]
                             currentIndex: model.indexOf(appConfig.mediaEncryption)
                             onCurrentTextChanged: appConfig.mediaEncryption = currentText
@@ -798,7 +854,7 @@ Item {
                     // ── Section: Bandwidth Control ─────────────────
                     Label {
                         text: "Bandwidth Control"
-                        font.pixelSize: 16
+                        font.pixelSize: 14
                         font.bold: true
                         color: primaryColor
                     }
@@ -807,6 +863,7 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "Download limit (Kbit/s):"; color: textPrimary; Layout.preferredWidth: 180; font.pixelSize: 13 }
                         SpinBox {
+                            implicitHeight: 34
                             from: 0; to: 10000; stepSize: 64
                             value: appConfig.downloadBandwidth
                             onValueModified: appConfig.downloadBandwidth = value
@@ -819,6 +876,7 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "Upload limit (Kbit/s):"; color: textPrimary; Layout.preferredWidth: 180; font.pixelSize: 13 }
                         SpinBox {
+                            implicitHeight: 34
                             from: 0; to: 10000; stepSize: 64
                             value: appConfig.uploadBandwidth
                             onValueModified: appConfig.uploadBandwidth = value
@@ -839,7 +897,7 @@ Item {
                     // ── Section: Presence ──────────────────────────
                     Label {
                         text: "Presence"
-                        font.pixelSize: 16
+                        font.pixelSize: 14
                         font.bold: true
                         color: primaryColor
                     }
@@ -849,6 +907,7 @@ Item {
                         Label { text: "RLS URI:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
                         TextField {
                             Layout.fillWidth: true
+                            implicitHeight: 34
                             text: appConfig.presenceRlsUri
                             placeholderText: "sips:rls@sip.example.com"
                             onTextChanged: appConfig.presenceRlsUri = text
@@ -858,7 +917,7 @@ Item {
                     // ── Section: Network protocol and Ports ────────
                     Label {
                         text: "Network Protocol and Ports"
-                        font.pixelSize: 16
+                        font.pixelSize: 14
                         font.bold: true
                         color: primaryColor
                     }
@@ -880,6 +939,7 @@ Item {
                         TextField {
                             id: sipUdpPortField
                             visible: sipUdpSwitch.checked
+                            implicitHeight: 34
                             text: appConfig.sipUdpPort > 0 ? String(appConfig.sipUdpPort) : "5060"
                             placeholderText: "5060"
                             Layout.preferredWidth: 120
@@ -920,6 +980,7 @@ Item {
                         TextField {
                             id: sipTcpPortField
                             visible: sipTcpSwitch.checked
+                            implicitHeight: 34
                             text: appConfig.sipTcpPort > 0 ? String(appConfig.sipTcpPort) : "5060"
                             placeholderText: "5060"
                             Layout.preferredWidth: 120
@@ -960,6 +1021,7 @@ Item {
                         TextField {
                             id: audioRtpPortField
                             visible: audioRtpSwitch.checked
+                            implicitHeight: 34
                             text: appConfig.audioRtpPort > 0 ? String(appConfig.audioRtpPort) : "7078"
                             placeholderText: "7078"
                             Layout.preferredWidth: 120
@@ -1000,6 +1062,7 @@ Item {
                         TextField {
                             id: videoRtpPortField
                             visible: videoRtpSwitch.checked
+                            implicitHeight: 34
                             text: appConfig.videoRtpPort > 0 ? String(appConfig.videoRtpPort) : "9078"
                             placeholderText: "9078"
                             Layout.preferredWidth: 120
@@ -1026,7 +1089,7 @@ Item {
                     // ── Section: Codecs ────────────────────────────
                     Label {
                         text: "Codecs"
-                        font.pixelSize: 16
+                        font.pixelSize: 14
                         font.bold: true
                         color: primaryColor
                     }
@@ -1065,25 +1128,25 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 24
-                    spacing: 24
+                    anchors.margins: 16
+                    spacing: 18
 
                     Label {
                         text: "General Settings"
-                        font.pixelSize: 22
+                        font.pixelSize: 16
                         font.bold: true
-                        color: textPrimary
+                        color: primaryColor
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 1
-                        color: dividerColor
+                        height: 2
+                        color: primaryColor
                     }
 
                     Label {
                         text: "Auto Answer"
-                        font.pixelSize: 16
+                        font.pixelSize: 14
                         font.bold: true
                         color: primaryColor
                     }
@@ -1102,6 +1165,7 @@ Item {
                         enabled: appConfig.autoAnswerEnabled
                         Label { text: "Delay (seconds):"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
                         SpinBox {
+                            implicitHeight: 34
                             from: 1; to: 30
                             value: appConfig.autoAnswerDelay
                             onValueModified: appConfig.autoAnswerDelay = value
@@ -1111,8 +1175,8 @@ Item {
                     // ── Save Button ─────────────────────────────────
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 1
-                        color: dividerColor
+                        height: 2
+                        color: primaryColor
                     }
 
                     Button {
