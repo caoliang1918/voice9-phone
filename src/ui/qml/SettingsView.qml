@@ -52,6 +52,11 @@ Item {
     property int networkSipUdpPort: appConfig.sipUdpPort
     property int networkSipTcpPort: appConfig.sipTcpPort
     property int networkAudioRtpPort: appConfig.audioRtpPort
+    property string networkMediaEncryption: appConfig.mediaEncryption
+    property string networkPresenceRlsUri: appConfig.presenceRlsUri
+    property int networkVideoRtpPort: appConfig.videoRtpPort
+    property bool networkEnableG729: appConfig.enableG729
+    property bool networkEnableH264: appConfig.enableH264
 
     // ─── General Tab 本地属性 ───────────────────────────────────
     property bool generalAutoAnswerEnabled: appConfig.autoAnswerEnabled
@@ -88,6 +93,11 @@ Item {
         networkSipUdpPort = appConfig.sipUdpPort
         networkSipTcpPort = appConfig.sipTcpPort
         networkAudioRtpPort = appConfig.audioRtpPort
+        networkMediaEncryption = appConfig.mediaEncryption
+        networkPresenceRlsUri = appConfig.presenceRlsUri
+        networkVideoRtpPort = appConfig.videoRtpPort
+        networkEnableG729 = appConfig.enableG729
+        networkEnableH264 = appConfig.enableH264
         generalAutoAnswerEnabled = appConfig.autoAnswerEnabled
         generalAutoAnswerDelay = appConfig.autoAnswerDelay
     }
@@ -112,6 +122,11 @@ Item {
         appConfig.sipUdpPort = networkSipUdpPort
         appConfig.sipTcpPort = networkSipTcpPort
         appConfig.audioRtpPort = networkAudioRtpPort
+        appConfig.mediaEncryption = networkMediaEncryption
+        appConfig.presenceRlsUri = networkPresenceRlsUri
+        appConfig.videoRtpPort = networkVideoRtpPort
+        appConfig.enableG729 = networkEnableG729
+        appConfig.enableH264 = networkEnableH264
         // General
         appConfig.autoAnswerEnabled = generalAutoAnswerEnabled
         appConfig.autoAnswerDelay = generalAutoAnswerDelay
@@ -527,11 +542,42 @@ Item {
                             Layout.preferredWidth: audioContent.labelWidth
                         }
                         ComboBox {
+                            id: playbackDeviceCombo
                             Layout.preferredWidth: audioContent.controlWidth
                             implicitHeight: 34
                             model: audioDeviceManager.playbackDevices
                             currentIndex: audioPlaybackDeviceIndex
                             onActivated: audioPlaybackDeviceIndex = index
+                            Component.onCompleted: {
+                                console.log("Playback devices count:", model.length);
+                                for (var i = 0; i < model.length; ++i) {
+                                    console.log("  [" + i + "]", model[i]);
+                                }
+                            }
+                            Connections {
+                                target: audioDeviceManager
+                                function onDevicesChanged() {
+                                    console.log("Playback devices updated, count:", audioDeviceManager.playbackDevices.length);
+                                }
+                            }
+                            // Workaround: Force refresh display text when model changes
+                            Connections {
+                                target: audioDeviceManager
+                                function onDevicesChanged() {
+                                    playbackDeviceCombo.currentIndex = playbackDeviceCombo.currentIndex;
+                                }
+                            }
+                            // Custom delegate to ensure proper rendering
+                            delegate: ItemDelegate {
+                                width: parent.width
+                                contentItem: Text {
+                                    text: modelData
+                                    font.pixelSize: 13
+                                    color: "#2C3E50"
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
+                            }
                         }
                     }
 
@@ -656,7 +702,7 @@ Item {
                             Layout.preferredWidth: audioContent.controlWidth - 40
                             implicitHeight: 34
                             readOnly: true
-                            text: appConfig.ringToneFile
+                            text: audioRingToneFile
                         }
                         ToolButton {
                             implicitWidth: 34
@@ -679,7 +725,7 @@ Item {
                                     if (ringToneEffect.playing) {
                                         ringToneEffect.stop()
                                     } else {
-                                        ringToneEffect.source = resolveRingToneSource(appConfig.ringToneFile)
+                                        ringToneEffect.source = resolveRingToneSource(audioRingToneFile)
                                         ringToneEffect.play()
                                     }
                                 }
@@ -717,7 +763,7 @@ Item {
                             if (filePath.startsWith("file://")) {
                                 filePath = filePath.substring(7)
                             }
-                            appConfig.ringToneFile = filePath
+                            audioRingToneFile = filePath
                         }
                     }
 
@@ -733,8 +779,8 @@ Item {
                             Layout.preferredWidth: audioContent.labelWidth
                         }
                         Switch {
-                            checked: audioDeviceManager.echoCancellation
-                            onToggled: audioDeviceManager.setEchoCancellation(checked)
+                            checked: audioEchoCancellation
+                            onToggled: audioEchoCancellation = checked
                         }
                         Button {
                             text: "Calibration"
@@ -804,8 +850,8 @@ Item {
                             Layout.preferredWidth: videoContent.controlWidth
                             implicitHeight: 34
                             model: videoDeviceManager.cameraDevices
-                            currentIndex: videoDeviceManager.currentCameraDevice
-                            onActivated: videoDeviceManager.setCameraDevice(index)
+                            currentIndex: videoCameraDeviceIndex
+                            onActivated: videoCameraDeviceIndex = index
                         }
                     }
 
@@ -860,10 +906,10 @@ Item {
                             id: btnSipInfo
                             text: "SIP INFO"
                             checkable: true
-                            checked: appConfig.dtmfMethod === "SIP_INFO"
+                            checked: networkDtmfMethod === "SIP_INFO"
                             Material.background: checked ? primaryColor : "transparent"
                             flat: !checked
-                            onClicked: appConfig.dtmfMethod = "SIP_INFO"
+                            onClicked: networkDtmfMethod = "SIP_INFO"
 
                             contentItem: Label {
                                 text: parent.text
@@ -877,10 +923,10 @@ Item {
                             id: btnRfc2833
                             text: "RFC 2833"
                             checkable: true
-                            checked: appConfig.dtmfMethod === "RFC2833"
+                            checked: networkDtmfMethod === "RFC2833"
                             Material.background: checked ? primaryColor : "transparent"
                             flat: !checked
-                            onClicked: appConfig.dtmfMethod = "RFC2833"
+                            onClicked: networkDtmfMethod = "RFC2833"
 
                             contentItem: Label {
                                 text: parent.text
@@ -906,8 +952,8 @@ Item {
                         ComboBox {
                             implicitHeight: 34
                             model: ["None", "SRTP", "ZRTP", "DTLS"]
-                            currentIndex: model.indexOf(appConfig.mediaEncryption)
-                            onCurrentTextChanged: appConfig.mediaEncryption = currentText
+                            currentIndex: model.indexOf(networkMediaEncryption)
+                            onCurrentTextChanged: networkMediaEncryption = currentText
                             Layout.preferredWidth: 150
                         }
                     }
@@ -916,8 +962,8 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "Encryption is mandatory"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
                         Switch {
-                            checked: appConfig.encryptionMandatory
-                            onToggled: appConfig.encryptionMandatory = checked
+                            checked: networkEncryptionMandatory
+                            onToggled: networkEncryptionMandatory = checked
                         }
                     }
 
@@ -926,8 +972,8 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "Allow IPv6"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
                         Switch {
-                            checked: appConfig.allowIPv6
-                            onToggled: appConfig.allowIPv6 = checked
+                            checked: networkAllowIPv6
+                            onToggled: networkAllowIPv6 = checked
                         }
                     }
 
@@ -945,8 +991,8 @@ Item {
                         SpinBox {
                             implicitHeight: 34
                             from: 0; to: 10000; stepSize: 64
-                            value: appConfig.downloadBandwidth
-                            onValueModified: appConfig.downloadBandwidth = value
+                            value: networkDownloadBandwidth
+                            onValueModified: networkDownloadBandwidth = value
                             editable: true
                         }
                         Label { text: "0 = unlimited"; color: textSecondary; font.pixelSize: 11 }
@@ -958,8 +1004,8 @@ Item {
                         SpinBox {
                             implicitHeight: 34
                             from: 0; to: 10000; stepSize: 64
-                            value: appConfig.uploadBandwidth
-                            onValueModified: appConfig.uploadBandwidth = value
+                            value: networkUploadBandwidth
+                            onValueModified: networkUploadBandwidth = value
                             editable: true
                         }
                         Label { text: "0 = unlimited"; color: textSecondary; font.pixelSize: 11 }
@@ -969,8 +1015,8 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "Enable adaptive rate control"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
                         Switch {
-                            checked: appConfig.adaptiveRateControl
-                            onToggled: appConfig.adaptiveRateControl = checked
+                            checked: networkAdaptiveRateControl
+                            onToggled: networkAdaptiveRateControl = checked
                         }
                     }
 
@@ -988,9 +1034,9 @@ Item {
                         TextField {
                             Layout.fillWidth: true
                             implicitHeight: 34
-                            text: appConfig.presenceRlsUri
+                            text: networkPresenceRlsUri
                             placeholderText: "sips:rls@sip.example.com"
-                            onTextChanged: appConfig.presenceRlsUri = text
+                            onTextChanged: networkPresenceRlsUri = text
                         }
                     }
 
@@ -1007,12 +1053,12 @@ Item {
                         Label { text: "SIP/UDP port:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
                         Switch {
                             id: sipUdpSwitch
-                            checked: appConfig.sipUdpPort > 0
+                            checked: networkSipUdpPort > 0
                             onToggled: {
                                 if (checked) {
-                                    appConfig.sipUdpPort = 5060;
+                                    networkSipUdpPort = 5060;
                                 } else {
-                                    appConfig.sipUdpPort = 0;
+                                    networkSipUdpPort = 0;
                                 }
                             }
                         }
@@ -1020,16 +1066,16 @@ Item {
                             id: sipUdpPortField
                             visible: sipUdpSwitch.checked
                             implicitHeight: 34
-                            text: appConfig.sipUdpPort > 0 ? String(appConfig.sipUdpPort) : "5060"
+                            text: networkSipUdpPort > 0 ? String(networkSipUdpPort) : "5060"
                             placeholderText: "5060"
                             Layout.preferredWidth: 120
                             validator: IntValidator { bottom: 1024; top: 65535 }
                             
                             Connections {
-                                target: appConfig
-                                function onSipUdpPortChanged() {
+                                target: settingsView
+                                function onNetworkSipUdpPortChanged() {
                                     if (!sipUdpPortField.activeFocus) {
-                                        sipUdpPortField.text = appConfig.sipUdpPort > 0 ? String(appConfig.sipUdpPort) : "5060";
+                                        sipUdpPortField.text = networkSipUdpPort > 0 ? String(networkSipUdpPort) : "5060";
                                     }
                                 }
                             }
@@ -1037,7 +1083,7 @@ Item {
                             onAccepted: {
                                 var port = parseInt(text);
                                 if (port >= 1024 && port <= 65535) {
-                                    appConfig.sipUdpPort = port;
+                                    networkSipUdpPort = port;
                                 }
                             }
                         }
@@ -1048,12 +1094,12 @@ Item {
                         Label { text: "SIP/TCP port:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
                         Switch {
                             id: sipTcpSwitch
-                            checked: appConfig.sipTcpPort > 0
+                            checked: networkSipTcpPort > 0
                             onToggled: {
                                 if (checked) {
-                                    appConfig.sipTcpPort = 5060;
+                                    networkSipTcpPort = 5060;
                                 } else {
-                                    appConfig.sipTcpPort = 0;
+                                    networkSipTcpPort = 0;
                                 }
                             }
                         }
@@ -1061,16 +1107,16 @@ Item {
                             id: sipTcpPortField
                             visible: sipTcpSwitch.checked
                             implicitHeight: 34
-                            text: appConfig.sipTcpPort > 0 ? String(appConfig.sipTcpPort) : "5060"
+                            text: networkSipTcpPort > 0 ? String(networkSipTcpPort) : "5060"
                             placeholderText: "5060"
                             Layout.preferredWidth: 120
                             validator: IntValidator { bottom: 1024; top: 65535 }
                             
                             Connections {
-                                target: appConfig
-                                function onSipTcpPortChanged() {
+                                target: settingsView
+                                function onNetworkSipTcpPortChanged() {
                                     if (!sipTcpPortField.activeFocus) {
-                                        sipTcpPortField.text = appConfig.sipTcpPort > 0 ? String(appConfig.sipTcpPort) : "5060";
+                                        sipTcpPortField.text = networkSipTcpPort > 0 ? String(networkSipTcpPort) : "5060";
                                     }
                                 }
                             }
@@ -1078,7 +1124,7 @@ Item {
                             onAccepted: {
                                 var port = parseInt(text);
                                 if (port >= 1024 && port <= 65535) {
-                                    appConfig.sipTcpPort = port;
+                                    networkSipTcpPort = port;
                                 }
                             }
                         }
@@ -1089,12 +1135,12 @@ Item {
                         Label { text: "Audio RTP port:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
                         Switch {
                             id: audioRtpSwitch
-                            checked: appConfig.audioRtpPort > 0
+                            checked: networkAudioRtpPort > 0
                             onToggled: {
                                 if (checked) {
-                                    appConfig.audioRtpPort = 7078;
+                                    networkAudioRtpPort = 7078;
                                 } else {
-                                    appConfig.audioRtpPort = 0;
+                                    networkAudioRtpPort = 0;
                                 }
                             }
                         }
@@ -1102,16 +1148,16 @@ Item {
                             id: audioRtpPortField
                             visible: audioRtpSwitch.checked
                             implicitHeight: 34
-                            text: appConfig.audioRtpPort > 0 ? String(appConfig.audioRtpPort) : "7078"
+                            text: networkAudioRtpPort > 0 ? String(networkAudioRtpPort) : "7078"
                             placeholderText: "7078"
                             Layout.preferredWidth: 120
                             validator: IntValidator { bottom: 1024; top: 65535 }
                             
                             Connections {
-                                target: appConfig
-                                function onAudioRtpPortChanged() {
+                                target: settingsView
+                                function onNetworkAudioRtpPortChanged() {
                                     if (!audioRtpPortField.activeFocus) {
-                                        audioRtpPortField.text = appConfig.audioRtpPort > 0 ? String(appConfig.audioRtpPort) : "7078";
+                                        audioRtpPortField.text = networkAudioRtpPort > 0 ? String(networkAudioRtpPort) : "7078";
                                     }
                                 }
                             }
@@ -1119,7 +1165,7 @@ Item {
                             onAccepted: {
                                 var port = parseInt(text);
                                 if (port >= 1024 && port <= 65535) {
-                                    appConfig.audioRtpPort = port;
+                                    networkAudioRtpPort = port;
                                 }
                             }
                         }
@@ -1130,12 +1176,12 @@ Item {
                         Label { text: "Video RTP port:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
                         Switch {
                             id: videoRtpSwitch
-                            checked: appConfig.videoRtpPort > 0
+                            checked: networkVideoRtpPort > 0
                             onToggled: {
                                 if (checked) {
-                                    appConfig.videoRtpPort = 9078;
+                                    networkVideoRtpPort = 9078;
                                 } else {
-                                    appConfig.videoRtpPort = 0;
+                                    networkVideoRtpPort = 0;
                                 }
                             }
                         }
@@ -1143,16 +1189,16 @@ Item {
                             id: videoRtpPortField
                             visible: videoRtpSwitch.checked
                             implicitHeight: 34
-                            text: appConfig.videoRtpPort > 0 ? String(appConfig.videoRtpPort) : "9078"
+                            text: networkVideoRtpPort > 0 ? String(networkVideoRtpPort) : "9078"
                             placeholderText: "9078"
                             Layout.preferredWidth: 120
                             validator: IntValidator { bottom: 1024; top: 65535 }
                             
                             Connections {
-                                target: appConfig
-                                function onVideoRtpPortChanged() {
+                                target: settingsView
+                                function onNetworkVideoRtpPortChanged() {
                                     if (!videoRtpPortField.activeFocus) {
-                                        videoRtpPortField.text = appConfig.videoRtpPort > 0 ? String(appConfig.videoRtpPort) : "9078";
+                                        videoRtpPortField.text = networkVideoRtpPort > 0 ? String(networkVideoRtpPort) : "9078";
                                     }
                                 }
                             }
@@ -1160,7 +1206,7 @@ Item {
                             onAccepted: {
                                 var port = parseInt(text);
                                 if (port >= 1024 && port <= 65535) {
-                                    appConfig.videoRtpPort = port;
+                                    networkVideoRtpPort = port;
                                 }
                             }
                         }
@@ -1178,8 +1224,8 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "G.729 (Audio)"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
                         Switch {
-                            checked: appConfig.enableG729
-                            onToggled: appConfig.enableG729 = checked
+                            checked: networkEnableG729
+                            onToggled: networkEnableG729 = checked
                         }
                     }
 
@@ -1187,12 +1233,10 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "H.264 (Video)"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
                         Switch {
-                            checked: appConfig.enableH264
-                            onToggled: appConfig.enableH264 = checked
+                            checked: networkEnableH264
+                            onToggled: networkEnableH264 = checked
                         }
                     }
-
-                    Item { Layout.preferredHeight: 20 }
                 }
             }
 
@@ -1235,43 +1279,48 @@ Item {
                         Layout.fillWidth: true
                         Label { text: "Enable Auto Answer"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
                         Switch {
-                            checked: appConfig.autoAnswerEnabled
-                            onToggled: appConfig.autoAnswerEnabled = checked
+                            checked: generalAutoAnswerEnabled
+                            onToggled: generalAutoAnswerEnabled = checked
                         }
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
-                        enabled: appConfig.autoAnswerEnabled
+                        enabled: generalAutoAnswerEnabled
                         Label { text: "Delay (seconds):"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
                         SpinBox {
                             implicitHeight: 34
                             from: 1; to: 30
-                            value: appConfig.autoAnswerDelay
-                            onValueModified: appConfig.autoAnswerDelay = value
+                            value: generalAutoAnswerDelay
+                            onValueModified: generalAutoAnswerDelay = value
                         }
                     }
 
-                    // ── Save Button ─────────────────────────────────
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 2
-                        color: primaryColor
-                    }
-
-                    Button {
-                        text: "Save Settings"
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: 180
-                        Layout.preferredHeight: 44
-                        Material.background: primaryColor
-                        Material.foreground: "white"
-                        font.pixelSize: 14
-                        font.bold: true
-                        onClicked: appConfig.save()
-                    }
-
                     Item { Layout.preferredHeight: 20 }
+                }
+            }
+        }
+
+        // ─── 底部统一 OK 按钮（参考 Linphone）────────────────────────
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 60
+            color: "#F7F9FB"
+            border.color: borderColor
+            border.width: 1
+
+            Button {
+                anchors.centerIn: parent
+                text: "OK"
+                implicitWidth: 180
+                implicitHeight: 44
+                Material.background: primaryColor
+                Material.foreground: "white"
+                font.pixelSize: 14
+                font.bold: true
+                onClicked: {
+                    applySettings()
+                    appConfig.save()
                 }
             }
         }
