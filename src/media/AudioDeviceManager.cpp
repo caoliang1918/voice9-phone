@@ -70,6 +70,10 @@ void AudioDeviceManager::refreshDevices()
                  + ", Playback: " + QString::number(m_currentPlaybackDevice));
         
         // 打印过滤后的设备列表及其索引映射
+        for (int i = 0; i < m_captureDevices.size(); ++i) {
+            int pjsipIdx = comboIndexToDeviceIndex(i, true);
+            LOG_INFO("  Capture combo[" + QString::number(i) + "] -> PJSIP[" + QString::number(pjsipIdx) + "]: " + m_captureDevices[i]);
+        }
         for (int i = 0; i < m_playbackDevices.size(); ++i) {
             int pjsipIdx = comboIndexToDeviceIndex(i, false);
             LOG_INFO("  Playback combo[" + QString::number(i) + "] -> PJSIP[" + QString::number(pjsipIdx) + "]: " + m_playbackDevices[i]);
@@ -410,52 +414,42 @@ void AudioDeviceManager::updateLevels()
     int playbackLevel = 0;
 
     try {
+        if (pjsua_get_state() < PJSUA_STATE_RUNNING) {
+            return;
+        }
+
+        // 只在声卡已激活时查询电平（通话中）
+        // 不主动打开声卡，避免影响其他音频应用
+        if (!pjsua_snd_is_active()) {
+            return;
+        }
+
         pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
 
-        // 注意：getCaptureDev()/getPlaybackDev() 返回的是声音设备索引（默认设备为 -1/-2），
-        // 不是会议桥端口；会议桥端口要从 XxxDevMedia().getPortId() 拿。
-        // pjsua_conf_get_signal_level 对无效端口是 C 断言（直接 abort，无法被 C++ 捕获），
-        // 且有两层校验：槽位号 < max_ports，以及槽位实际已连接（非 INVALID_SLOT）。
-        // 声卡预热/设备切换的瞬态会出现“槽位号在范围内但未连接”的半开状态，
-        // 仅靠范围校验防不住（实际崩溃过：启动后 1 秒内 abort），
-        // 必须先枚举出会议桥上真实存在的端口再查询；
-        // 声卡未激活时 getCaptureDevMedia() 会抛异常，由下方 catch 兑底归零。
-        // 另：mainThreadOnly 模式下 PJSIP 调用只能在主线程（本定时器即主线程），安全。
-        unsigned maxPorts = pjsua_conf_get_max_ports();
-        if (pjsua_get_state() >= PJSUA_STATE_RUNNING && pjsua_snd_is_active()) {
-            std::vector<pjsua_conf_port_id> confPorts(maxPorts);
-            unsigned confCount = maxPorts;
-            pjsua_enum_conf_ports(confPorts.data(), &confCount);
-            auto portValid = [&confPorts, confCount](int slot) {
-                for (unsigned i = 0; i < confCount; ++i) {
-                    if (confPorts[i] == slot) {
-                        return true;
-                    }
-                }
-                return false;
-            };
-
-            // 会议桥信号电平（0-255）。方向定义（pjmedia 文档）：
-            //   tx_level = bridge → port：送到端口的声音（声卡端口即送往扬声器的混音）
-            //   rx_level = port → bridge：端口送入桥的声音（声卡端口即麦克风输入）
-            pj_uint32_t capTx = 0, capRx = 0;
-            int capSlot = adm.getCaptureDevMedia().getPortId();
-            if (capSlot >= 0 && portValid(capSlot)) {
+        // 查询 conference bridge 端口电平
+        try {
+            pjsua2::AudioMedia& capMedia = adm.getCaptureDevMedia();
+            int capSlot = capMedia.getPortId();
+            if (capSlot >= 0) {
+                pj_uint32_t capTx = 0, capRx = 0;
                 pjsua_conf_get_signal_level(capSlot, &capTx, &capRx);
                 captureLevel = qBound(0, int(capRx * 100 / 255), 100);
             }
+        } catch (...) {}
 
-            pj_uint32_t pbTx = 0, pbRx = 0;
-            int pbSlot = adm.getPlaybackDevMedia().getPortId();
-            if (pbSlot >= 0 && portValid(pbSlot)) {
+        try {
+            pjsua2::AudioMedia& pbMedia = adm.getPlaybackDevMedia();
+            int pbSlot = pbMedia.getPortId();
+            if (pbSlot >= 0) {
+                pj_uint32_t pbTx = 0, pbRx = 0;
                 pjsua_conf_get_signal_level(pbSlot, &pbTx, &pbRx);
                 playbackLevel = qBound(0, int(pbTx * 100 / 255), 100);
             }
-        }
+        } catch (...) {}
 
-    } catch (...) {
-        // 静默归零，避免日志刷屏（如端点未初始化、声卡未激活时抛异常）
-    }
+    } catch (const std::exception& e) {
+        LOG_WARNING("updateLevels exception: " + QString(e.what()));
+    } catch (...) {}
 
     if (m_captureLevel != captureLevel) {
         m_captureLevel = captureLevel;

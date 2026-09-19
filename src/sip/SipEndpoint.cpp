@@ -205,16 +205,9 @@ bool SipEndpoint::initialize()
         }
 #endif
 
-        // 预热音频设备，避免来电应答时首次打开 CoreAudio 导致 1-2 秒延迟
-        try {
-            pjsua2::AudDevManager& adm = m_endpoint->audDevManager();
-            adm.setCaptureDev(adm.getCaptureDev());
-            adm.setPlaybackDev(adm.getPlaybackDev());
-            LOG_INFO("Audio devices pre-warmed successfully");
-        } catch (const pjsua2::Error& audErr) {
-            LOG_WARNING("Audio device pre-warm failed (non-fatal): "
-                        + QString::fromStdString(audErr.reason));
-        }
+        // 注意：不再预热音频设备，因为打开 CoreAudio 设备会导致
+        // macOS 其他音频应用的声音被压低（ducking）。
+        // 首次来电时可能会有 1-2 秒延迟，但这是可接受的权衡。
 
         // 注册自定义模块处理 NOTIFY（pjsua 默认只处理已有订阅关系的 NOTIFY，
         // 其他 NOTIFY 会被回复 500 Unhandled by dialog usages）
