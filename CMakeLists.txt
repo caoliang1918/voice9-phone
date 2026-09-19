@@ -226,10 +226,28 @@ target_compile_definitions(Voice9Phone PRIVATE
 
 # bcg729 在 Windows 和 macOS 版 PJSIP 编译时均已启用
 if(APPLE OR WIN32)
-    if(WIN_BCG729_LIB OR APPLE)
+    if(WIN_BCG729_LIB)
+        # Windows: 检查库文件是否存在
         target_compile_definitions(Voice9Phone PRIVATE
             VOICE9_HAS_BCG729=1
         )
+    elseif(APPLE)
+        # macOS: 通过 pkg-config 检查 PJSIP 是否包含 bcg729
+        execute_process(
+            COMMAND ${PKG_CONFIG_EXECUTABLE} --libs --static libpjproject
+            OUTPUT_VARIABLE PJPROJECT_STATIC_LIBS
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE _pkg_result
+        )
+        if(_pkg_result EQUAL 0 AND PJPROJECT_STATIC_LIBS MATCHES ".*bcg729.*")
+            target_compile_definitions(Voice9Phone PRIVATE
+                VOICE9_HAS_BCG729=1
+            )
+            find_library(BCG729_LIB NAMES bcg729 libbcg729 PATHS ${_brew_lib_hint})
+            if(BCG729_LIB)
+                target_link_libraries(Voice9Phone PRIVATE ${BCG729_LIB})
+            endif()
+        endif()
     endif()
 endif()
 # Opus 在 Windows 和 macOS 版均启用
@@ -261,12 +279,7 @@ if(PJPROJECT_FOUND)
     else()
         set(_brew_lib_hint /usr/local/lib)
     endif()
-    # bcg729 在 pkg-config 的 Libs.private 中，需要显式链接
-    find_library(BCG729_LIB NAMES bcg729 libbcg729 PATHS ${_brew_lib_hint})
-    if(BCG729_LIB)
-        target_link_libraries(Voice9Phone PRIVATE ${BCG729_LIB})
-    endif()
-    # 项目内重编的 PJSIP 启用了 Opus 编解码器，但其 pkg-config 文件漏列 -lopus，需显式补齐
+    # Opus 在 pkg-config 的 Libs.private 中，需要显式链接
     find_library(OPUS_LIB opus PATHS ${_brew_lib_hint})
     if(OPUS_LIB)
         target_link_libraries(Voice9Phone PRIVATE ${OPUS_LIB})

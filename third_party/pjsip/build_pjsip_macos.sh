@@ -74,12 +74,6 @@ cat > pjlib/include/pj/config_site.h << 'EOF'
    避免首个 INVITE 被 401 挑战后再重发的多余交互（与硬件话机行为一致） */
 #define PJSIP_AUTH_HEADER_CACHING 1
 #define PJSIP_AUTH_AUTO_SEND_NEXT 1
-
-/* macOS: 使用 Audio Unit 后端替代 CoreAudio，实现独立设备控制 */
-#ifdef __APPLE__
-#define PJMEDIA_AUDIO_DEV_HAS_COREAUDIO 0
-#define PJMEDIA_AUDIO_DEV_HAS_AUDIOUNIT 1
-#endif
 EOF
 
 # ─── 3. 安装依赖 ─────────────────────────────────────────────────────────────
@@ -124,10 +118,15 @@ export CFLAGS="-I/usr/local/include -I/opt/homebrew/include"
 export LDFLAGS="-L/usr/local/lib -L/opt/homebrew/lib -L/opt/homebrew/opt/gnutls/lib"
 export CPPFLAGS="-I/usr/local/include -I/opt/homebrew/include -I/opt/homebrew/opt/gnutls/include"
 
+# 临时重命名系统级 x86_64 bcg729 库，避免 configure 误检测
+if [ -f /usr/local/lib/libbcg729.a ]; then
+    mv /usr/local/lib/libbcg729.a /usr/local/lib/libbcg729.a.bak
+fi
+
 ./configure \
     --prefix=${INSTALL_PREFIX} \
     --with-ffmpeg \
-    --with-bcg729 \
+    --without-bcg729 \
     --with-gnutls=/opt/homebrew/opt/gnutls \
     --with-external-speex \
     --with-opus \
