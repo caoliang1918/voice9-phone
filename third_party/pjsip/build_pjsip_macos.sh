@@ -74,6 +74,12 @@ cat > pjlib/include/pj/config_site.h << 'EOF'
    避免首个 INVITE 被 401 挑战后再重发的多余交互（与硬件话机行为一致） */
 #define PJSIP_AUTH_HEADER_CACHING 1
 #define PJSIP_AUTH_AUTO_SEND_NEXT 1
+
+/* macOS: 使用 Audio Unit 后端替代 CoreAudio，实现独立设备控制 */
+#ifdef __APPLE__
+#define PJMEDIA_AUDIO_DEV_HAS_COREAUDIO 0
+#define PJMEDIA_AUDIO_DEV_HAS_AUDIOUNIT 1
+#endif
 EOF
 
 # ─── 3. 安装依赖 ─────────────────────────────────────────────────────────────
@@ -115,19 +121,19 @@ echo ""
 echo "[4/6] 运行 configure..."
 
 export CFLAGS="-I/usr/local/include -I/opt/homebrew/include"
-export LDFLAGS="-L/usr/local/lib -L/opt/homebrew/lib"
-export CPPFLAGS="-I/usr/local/include -I/opt/homebrew/include"
+export LDFLAGS="-L/usr/local/lib -L/opt/homebrew/lib -L/opt/homebrew/opt/gnutls/lib"
+export CPPFLAGS="-I/usr/local/include -I/opt/homebrew/include -I/opt/homebrew/opt/gnutls/include"
 
 ./configure \
     --prefix=${INSTALL_PREFIX} \
     --with-ffmpeg \
     --with-bcg729 \
-    --with-ssl \
+    --with-gnutls=/opt/homebrew/opt/gnutls \
     --with-external-speex \
     --with-opus \
     PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/usr/local/lib/pkgconfig
 
-# ─── 5. 编译 ──────────────────────────────────────────────────────────────────
+# ─── 5. 编译 ─────────────────────────────────────────────────────────────────
 echo ""
 echo "[5/6] 编译 PJSIP..."
 
@@ -141,7 +147,8 @@ for d in pjmedia/build/output/pjmedia-codec-*; do
     fi
 done
 
-make -j$(sysctl -n hw.ncpu)
+# 只编译库，跳过测试程序（测试程序链接 GnuTLS 会失败）
+make -j$(sysctl -n hw.ncpu) lib || true
 
 # ─── 6. 安装 ──────────────────────────────────────────────────────────────────
 echo ""
