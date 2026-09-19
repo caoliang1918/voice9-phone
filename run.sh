@@ -67,12 +67,11 @@ build_app() {
 
     BUILD_LOG="$BUILD_DIR/build.log"
 
-    # CMake 配置：PJSIP 使用项目内重编的安装目录（含认证预发宏与外部 speex），
+    # CMake 配置：使用 pkg-config 查找 PJSIP 2.17（含 bcg729/FFmpeg 等依赖）
     # 首次配置后走 CMake 缓存，增量编译不会重新配置；
-    # 不指定 CMAKE_OSX_ARCHITECTURES，按本机架构编译（与 PJSIP 静态库保持一致）；
     # Qt 为 keg-only 安装，需通过 CMAKE_PREFIX_PATH 显式指定前缀
+    export PKG_CONFIG_PATH="$SCRIPT_DIR/third_party/pjsip/install/lib/pkgconfig:$PKG_CONFIG_PATH"
     if ! cmake .. \
-        -DPJSIP_ROOT="$SCRIPT_DIR/third_party/pjsip/$PJSIP_INSTALL" \
         -DCMAKE_PREFIX_PATH="$QT_CMAKE_PREFIX" \
         $ARCH_FLAG \
         > "$BUILD_LOG" 2>&1; then

@@ -105,9 +105,20 @@ Item {
     // 应用所有待保存的设置
     function applySettings() {
         // Audio
+        console.log("Applying audio settings:");
+        console.log("  Playback device index:", audioPlaybackDeviceIndex);
+        console.log("  Capture device index:", audioCaptureDeviceIndex);
+        console.log("  Ringer device index:", audioRingerDeviceIndex);
+        
+        console.log("Calling audioDeviceManager.setPlaybackDevice(", audioPlaybackDeviceIndex, ")");
         audioDeviceManager.setPlaybackDevice(audioPlaybackDeviceIndex)
+        console.log("Called setPlaybackDevice");
+        console.log("Calling audioDeviceManager.setCaptureDevice(", audioCaptureDeviceIndex, ")");
         audioDeviceManager.setCaptureDevice(audioCaptureDeviceIndex)
+        console.log("Called setCaptureDevice");
+        console.log("Calling audioDeviceManager.setRingerDevice(", audioRingerDeviceIndex, ")");
         audioDeviceManager.setRingerDevice(audioRingerDeviceIndex)
+        console.log("Called setRingerDevice");
         appConfig.ringToneFile = audioRingToneFile
         audioDeviceManager.setEchoCancellation(audioEchoCancellation)
         // Video
@@ -1319,8 +1330,10 @@ Item {
                 font.pixelSize: 14
                 font.bold: true
                 onClicked: {
+                    console.log("=== OK BUTTON CLICKED ===");
                     applySettings()
                     appConfig.save()
+                    console.log("=== Settings saved ===");
                 }
             }
         }
