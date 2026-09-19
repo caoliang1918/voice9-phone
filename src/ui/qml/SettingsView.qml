@@ -32,6 +32,31 @@ Item {
     // 当前选中的 Tab 索引
     property int currentTabIndex: 0
 
+    // ─── Audio Tab 本地属性（OK 按钮统一保存）────────────────────
+    property int audioPlaybackDeviceIndex: audioDeviceManager.playbackDeviceComboIndex
+    property int audioCaptureDeviceIndex: audioDeviceManager.captureDeviceComboIndex
+    property int audioRingerDeviceIndex: audioDeviceManager.ringerDeviceComboIndex
+    property string audioRingToneFile: appConfig.ringToneFile
+    property bool audioEchoCancellation: audioDeviceManager.echoCancellation
+
+    // ─── Video Tab 本地属性 ─────────────────────────────────────
+    property int videoCameraDeviceIndex: videoDeviceManager.currentCameraDevice
+
+    // ─── Network Tab 本地属性 ───────────────────────────────────
+    property string networkDtmfMethod: appConfig.dtmfMethod
+    property bool networkAllowIPv6: appConfig.allowIPv6
+    property int networkDownloadBandwidth: appConfig.downloadBandwidth
+    property int networkUploadBandwidth: appConfig.uploadBandwidth
+    property bool networkAdaptiveRateControl: appConfig.adaptiveRateControl
+    property bool networkEncryptionMandatory: appConfig.encryptionMandatory
+    property int networkSipUdpPort: appConfig.sipUdpPort
+    property int networkSipTcpPort: appConfig.sipTcpPort
+    property int networkAudioRtpPort: appConfig.audioRtpPort
+
+    // ─── General Tab 本地属性 ───────────────────────────────────
+    property bool generalAutoAnswerEnabled: appConfig.autoAnswerEnabled
+    property int generalAutoAnswerDelay: appConfig.autoAnswerDelay
+
     // ─── 铃声文件路径解析 ─────────────────────────────────────────
     // 内置资源（如 "ring.wav"）→ qrc:/sounds/ring.wav
     // 绝对路径（如 "/Users/xxx/custom.wav"）→ file:///Users/xxx/custom.wav
@@ -44,6 +69,52 @@ Item {
         }
         // 内置资源
         return "qrc:/sounds/" + fileName
+    }
+
+    // 从当前配置重新加载本地属性（切换 Tab 时调用）
+    function reloadSettings() {
+        audioPlaybackDeviceIndex = audioDeviceManager.playbackDeviceComboIndex
+        audioCaptureDeviceIndex = audioDeviceManager.captureDeviceComboIndex
+        audioRingerDeviceIndex = audioDeviceManager.ringerDeviceComboIndex
+        audioRingToneFile = appConfig.ringToneFile
+        audioEchoCancellation = audioDeviceManager.echoCancellation
+        videoCameraDeviceIndex = videoDeviceManager.currentCameraDevice
+        networkDtmfMethod = appConfig.dtmfMethod
+        networkAllowIPv6 = appConfig.allowIPv6
+        networkDownloadBandwidth = appConfig.downloadBandwidth
+        networkUploadBandwidth = appConfig.uploadBandwidth
+        networkAdaptiveRateControl = appConfig.adaptiveRateControl
+        networkEncryptionMandatory = appConfig.encryptionMandatory
+        networkSipUdpPort = appConfig.sipUdpPort
+        networkSipTcpPort = appConfig.sipTcpPort
+        networkAudioRtpPort = appConfig.audioRtpPort
+        generalAutoAnswerEnabled = appConfig.autoAnswerEnabled
+        generalAutoAnswerDelay = appConfig.autoAnswerDelay
+    }
+
+    // 应用所有待保存的设置
+    function applySettings() {
+        // Audio
+        audioDeviceManager.setPlaybackDevice(audioPlaybackDeviceIndex)
+        audioDeviceManager.setCaptureDevice(audioCaptureDeviceIndex)
+        audioDeviceManager.setRingerDevice(audioRingerDeviceIndex)
+        appConfig.ringToneFile = audioRingToneFile
+        audioDeviceManager.setEchoCancellation(audioEchoCancellation)
+        // Video
+        videoDeviceManager.setCameraDevice(videoCameraDeviceIndex)
+        // Network
+        appConfig.dtmfMethod = networkDtmfMethod
+        appConfig.allowIPv6 = networkAllowIPv6
+        appConfig.downloadBandwidth = networkDownloadBandwidth
+        appConfig.uploadBandwidth = networkUploadBandwidth
+        appConfig.adaptiveRateControl = networkAdaptiveRateControl
+        appConfig.encryptionMandatory = networkEncryptionMandatory
+        appConfig.sipUdpPort = networkSipUdpPort
+        appConfig.sipTcpPort = networkSipTcpPort
+        appConfig.audioRtpPort = networkAudioRtpPort
+        // General
+        appConfig.autoAnswerEnabled = generalAutoAnswerEnabled
+        appConfig.autoAnswerDelay = generalAutoAnswerDelay
     }
 
     ColumnLayout {
@@ -459,8 +530,8 @@ Item {
                             Layout.preferredWidth: audioContent.controlWidth
                             implicitHeight: 34
                             model: audioDeviceManager.playbackDevices
-                            currentIndex: audioDeviceManager.playbackDeviceComboIndex
-                            onActivated: audioDeviceManager.setPlaybackDevice(index)
+                            currentIndex: audioPlaybackDeviceIndex
+                            onActivated: audioPlaybackDeviceIndex = index
                         }
                     }
 
@@ -497,8 +568,8 @@ Item {
                             Layout.preferredWidth: audioContent.controlWidth
                             implicitHeight: 34
                             model: audioDeviceManager.captureDevices
-                            currentIndex: audioDeviceManager.captureDeviceComboIndex
-                            onActivated: audioDeviceManager.setCaptureDevice(index)
+                            currentIndex: audioCaptureDeviceIndex
+                            onActivated: audioCaptureDeviceIndex = index
                         }
                     }
 
@@ -565,8 +636,8 @@ Item {
                             Layout.preferredWidth: audioContent.controlWidth
                             implicitHeight: 34
                             model: audioDeviceManager.playbackDevices
-                            currentIndex: audioDeviceManager.ringerDeviceComboIndex
-                            onActivated: audioDeviceManager.setRingerDevice(index)
+                            currentIndex: audioRingerDeviceIndex
+                            onActivated: audioRingerDeviceIndex = index
                         }
                     }
 
@@ -599,33 +670,42 @@ Item {
                             implicitWidth: 38
                             implicitHeight: 38
                             radius: 19
-                            color: ringTonePlayBtn.isPlaying ? "#78909C" : "#90A4AE"
+                            color: ringToneEffect.playing ? "#78909C" : "#90A4AE"
 
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    if (ringTonePlayBtn.isPlaying) {
-                                        audioDeviceManager.stopRingTonePreview()
-                                        ringTonePlayBtn.isPlaying = false
+                                    if (ringToneEffect.playing) {
+                                        ringToneEffect.stop()
                                     } else {
-                                        var source = resolveRingToneSource(appConfig.ringToneFile)
-                                        if (audioDeviceManager.previewRingTone(source)) {
-                                            ringTonePlayBtn.isPlaying = true
-                                        }
+                                        ringToneEffect.source = resolveRingToneSource(appConfig.ringToneFile)
+                                        ringToneEffect.play()
                                     }
                                 }
                             }
 
                             Label {
                                 anchors.centerIn: parent
-                                text: ringTonePlayBtn.isPlaying ? "\u23F8" : "\u25B6"
+                                text: ringToneEffect.playing ? "\u23F8" : "\u25B6"
                                 font.pixelSize: 16
                                 color: "white"
                                 x: text === "\u25B6" ? 2 : 0
                             }
                         }
-                        Item { id: ringTonePlayBtn; property bool isPlaying: false }
+
+                        // 铃声预览播放器（本地 WAV 文件，SoundEffect 加载到内存瞬间播放）
+                        SoundEffect {
+                            id: ringToneEffect
+                            volume: 0.8
+                            loops: 1
+                            onPlayingChanged: {
+                                // 播放结束后清空 source，避免残留状态
+                                if (!playing) {
+                                    source = ""
+                                }
+                            }
+                        }
                     }
 
                     FileDialog {
