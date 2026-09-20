@@ -330,6 +330,40 @@ void AudioDeviceManager::setRingerDevice(int comboIndex)
     LOG_INFO("Ringer device set to PJSIP index: " + QString::number(m_currentRingerDevice));
 }
 
+void AudioDeviceManager::setSoundDevices(int captureComboIndex, int playbackComboIndex)
+{
+    int capPjsipIdx = comboIndexToDeviceIndex(captureComboIndex, true);
+    int pbPjsipIdx = comboIndexToDeviceIndex(playbackComboIndex, false);
+    try {
+        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+
+        // macOS: 先通过 CoreAudio API 设置系统默认输出设备
+#ifdef Q_OS_MACOS
+        pjsua2::AudioDevInfoVector2 devs = adm.enumDev2();
+        if (pbPjsipIdx >= 0 && static_cast<unsigned>(pbPjsipIdx) < devs.size()) {
+            QString deviceName = QString::fromStdString(devs[pbPjsipIdx].name);
+            setMacOSDefaultOutputDevice(deviceName);
+        }
+#endif
+
+        // 更新内部状态
+        m_currentCaptureDevice = capPjsipIdx;
+        m_currentPlaybackDevice = pbPjsipIdx;
+
+        // 单次调用同时设置采集+播放，避免声卡重复切换
+        pj_status_t status = pjsua_set_snd_dev(capPjsipIdx, pbPjsipIdx);
+        if (status != PJ_SUCCESS) {
+            LOG_WARNING("pjsua_set_snd_dev: " + QString::number(status));
+        }
+
+        emit currentDeviceChanged();
+        LOG_INFO("Sound devices set - Capture: " + QString::number(capPjsipIdx)
+                 + ", Playback: " + QString::number(pbPjsipIdx));
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to set sound devices: " + QString::fromStdString(err.reason));
+    }
+}
+
 void AudioDeviceManager::setSpeakerMute(bool mute)
 {
     try {

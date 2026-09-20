@@ -25,7 +25,7 @@ void AppConfig::setSipServer(const QString& server)
     if (m_sipServer != server) {
         m_sipServer = server;
         emit sipServerChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -34,7 +34,7 @@ void AppConfig::setSipUsername(const QString& username)
     if (m_sipUsername != username) {
         m_sipUsername = username;
         emit sipUsernameChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -43,7 +43,7 @@ void AppConfig::setSipPassword(const QString& password)
     if (m_sipPassword != password) {
         m_sipPassword = password;
         emit sipPasswordChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -52,7 +52,7 @@ void AppConfig::setTransport(const QString& transport)
     if (m_transport != transport) {
         m_transport = transport;
         emit transportChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -63,7 +63,7 @@ void AppConfig::setSipDisplayName(const QString& displayName)
     if (m_sipDisplayName != displayName) {
         m_sipDisplayName = displayName;
         emit sipDisplayNameChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -72,7 +72,7 @@ void AppConfig::setAutoAnswerEnabled(bool enabled)
     if (m_autoAnswerEnabled != enabled) {
         m_autoAnswerEnabled = enabled;
         emit autoAnswerEnabledChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -81,7 +81,7 @@ void AppConfig::setAutoAnswerDelay(int delay)
     if (m_autoAnswerDelay != delay) {
         m_autoAnswerDelay = delay;
         emit autoAnswerDelayChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -92,7 +92,7 @@ void AppConfig::setAudioCaptureDevice(int device)
     if (m_audioCaptureDevice != device) {
         m_audioCaptureDevice = device;
         emit audioCaptureDeviceChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -101,7 +101,7 @@ void AppConfig::setAudioPlaybackDevice(int device)
     if (m_audioPlaybackDevice != device) {
         m_audioPlaybackDevice = device;
         emit audioPlaybackDeviceChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -110,7 +110,7 @@ void AppConfig::setRingToneFile(const QString& file)
     if (m_ringToneFile != file) {
         m_ringToneFile = file;
         emit ringToneFileChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -121,7 +121,7 @@ void AppConfig::setVideoCaptureDevice(int device)
     if (m_videoCaptureDevice != device) {
         m_videoCaptureDevice = device;
         emit videoCaptureDeviceChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -132,7 +132,7 @@ void AppConfig::setEnableG729(bool enabled)
     if (m_enableG729 != enabled) {
         m_enableG729 = enabled;
         emit enableG729Changed();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -141,7 +141,7 @@ void AppConfig::setEnableH264(bool enabled)
     if (m_enableH264 != enabled) {
         m_enableH264 = enabled;
         emit enableH264Changed();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -152,7 +152,7 @@ void AppConfig::setDtmfMethod(const QString& method)
     if (m_dtmfMethod != method) {
         m_dtmfMethod = method;
         emit dtmfMethodChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -161,7 +161,7 @@ void AppConfig::setAllowIPv6(bool allow)
     if (m_allowIPv6 != allow) {
         m_allowIPv6 = allow;
         emit allowIPv6Changed();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -170,7 +170,7 @@ void AppConfig::setDownloadBandwidth(int kbps)
     if (m_downloadBandwidth != kbps) {
         m_downloadBandwidth = kbps;
         emit downloadBandwidthChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -179,7 +179,7 @@ void AppConfig::setUploadBandwidth(int kbps)
     if (m_uploadBandwidth != kbps) {
         m_uploadBandwidth = kbps;
         emit uploadBandwidthChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -188,7 +188,7 @@ void AppConfig::setAdaptiveRateControl(bool enable)
     if (m_adaptiveRateControl != enable) {
         m_adaptiveRateControl = enable;
         emit adaptiveRateControlChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -197,7 +197,7 @@ void AppConfig::setPresenceRlsUri(const QString& uri)
     if (m_presenceRlsUri != uri) {
         m_presenceRlsUri = uri;
         emit presenceRlsUriChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -206,7 +206,7 @@ void AppConfig::setSipUdpPort(int port)
     if (m_sipUdpPort != port) {
         m_sipUdpPort = port;
         emit sipUdpPortChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -215,7 +215,7 @@ void AppConfig::setSipTcpPort(int port)
     if (m_sipTcpPort != port) {
         m_sipTcpPort = port;
         emit sipTcpPortChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -224,7 +224,7 @@ void AppConfig::setAudioRtpPort(int port)
     if (m_audioRtpPort != port) {
         m_audioRtpPort = port;
         emit audioRtpPortChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -233,7 +233,7 @@ void AppConfig::setVideoRtpPort(int port)
     if (m_videoRtpPort != port) {
         m_videoRtpPort = port;
         emit videoRtpPortChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -242,7 +242,7 @@ void AppConfig::setMediaEncryption(const QString& encryption)
     if (m_mediaEncryption != encryption) {
         m_mediaEncryption = encryption;
         emit mediaEncryptionChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -251,7 +251,7 @@ void AppConfig::setEncryptionMandatory(bool mandatory)
     if (m_encryptionMandatory != mandatory) {
         m_encryptionMandatory = mandatory;
         emit encryptionMandatoryChanged();
-        save();
+        saveIfNotBatching();
     }
 }
 
@@ -273,6 +273,26 @@ void AppConfig::saveSipAccounts(const QList<SipAccountEntry>& accounts,
     m_sipAccounts = accounts;
     m_defaultAccountId = defaultAccountId;
     save();
+}
+
+// ─── 批量保存 ─────────────────────────────────────────────────────────────────
+
+void AppConfig::beginBatchSave()
+{
+    m_batchSaving = true;
+}
+
+void AppConfig::endBatchSave()
+{
+    m_batchSaving = false;
+    save();
+}
+
+void AppConfig::saveIfNotBatching()
+{
+    if (!m_batchSaving) {
+        save();
+    }
 }
 
 // ─── 持久化 ──────────────────────────────────────────────────────────────────

@@ -104,21 +104,12 @@ Item {
 
     // 应用所有待保存的设置
     function applySettings() {
-        // Audio
-        console.log("Applying audio settings:");
-        console.log("  Playback device index:", audioPlaybackDeviceIndex);
-        console.log("  Capture device index:", audioCaptureDeviceIndex);
-        console.log("  Ringer device index:", audioRingerDeviceIndex);
-        
-        console.log("Calling audioDeviceManager.setPlaybackDevice(", audioPlaybackDeviceIndex, ")");
-        audioDeviceManager.setPlaybackDevice(audioPlaybackDeviceIndex)
-        console.log("Called setPlaybackDevice");
-        console.log("Calling audioDeviceManager.setCaptureDevice(", audioCaptureDeviceIndex, ")");
-        audioDeviceManager.setCaptureDevice(audioCaptureDeviceIndex)
-        console.log("Called setCaptureDevice");
-        console.log("Calling audioDeviceManager.setRingerDevice(", audioRingerDeviceIndex, ")");
+        // 开启批量保存，避免每个属性赋值都写一次磁盘
+        appConfig.beginBatchSave();
+
+        // Audio — 单次调用同时设置采集+播放，避免声卡重复切换
+        audioDeviceManager.setSoundDevices(audioCaptureDeviceIndex, audioPlaybackDeviceIndex)
         audioDeviceManager.setRingerDevice(audioRingerDeviceIndex)
-        console.log("Called setRingerDevice");
         appConfig.ringToneFile = audioRingToneFile
         audioDeviceManager.setEchoCancellation(audioEchoCancellation)
         // Video
@@ -141,6 +132,9 @@ Item {
         // General
         appConfig.autoAnswerEnabled = generalAutoAnswerEnabled
         appConfig.autoAnswerDelay = generalAutoAnswerDelay
+
+        // 结束批量保存，统一写一次磁盘
+        appConfig.endBatchSave();
     }
 
     ColumnLayout {
@@ -1322,7 +1316,7 @@ Item {
 
             Button {
                 anchors.centerIn: parent
-                text: "OK"
+                text: "保存"
                 implicitWidth: 180
                 implicitHeight: 44
                 Material.background: primaryColor
@@ -1330,10 +1324,7 @@ Item {
                 font.pixelSize: 14
                 font.bold: true
                 onClicked: {
-                    console.log("=== OK BUTTON CLICKED ===");
                     applySettings()
-                    appConfig.save()
-                    console.log("=== Settings saved ===");
                 }
             }
         }
