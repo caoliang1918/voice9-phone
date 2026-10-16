@@ -111,6 +111,7 @@ void Application::registerQmlTypes(QQmlApplicationEngine& engine)
     QObject::connect(&CallManager::instance(), &CallManager::callHistoryChanged, [historyModel]() {
         historyModel->refresh();
     });
+    CallManager::instance().loadCallHistory();
 }
 
 SipAccount* Application::account() const

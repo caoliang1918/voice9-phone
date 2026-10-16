@@ -72,6 +72,11 @@ public:
     SipAccount* findAccount(const QString& accountId) const;
 
     /**
+     * @brief 账号是否存在（供 QML 判断通话记录绑定的账号是否已被删除）
+     */
+    Q_INVOKABLE bool hasAccount(const QString& accountId) const { return findAccount(accountId) != nullptr; }
+
+    /**
      * @brief 添加账号并发起注册（同 id 已存在则重新配置）
      * @return 账号唯一标识；参数不合法返回空串
      */

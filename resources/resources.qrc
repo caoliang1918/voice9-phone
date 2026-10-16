@@ -46,6 +46,10 @@
         <file>icons/call_incoming.svg</file>
         <file>icons/call_outgoing.svg</file>
         <file>icons/call_missed.svg</file>
+        <file>icons/history_inbound.svg</file>
+        <file>icons/history_inbound_missed.svg</file>
+        <file>icons/history_outbound.svg</file>
+        <file>icons/history_outbound_failed.svg</file>
         <file>icons/backspace.svg</file>
         <file>icons/search.svg</file>
         <file>icons/user.svg</file>

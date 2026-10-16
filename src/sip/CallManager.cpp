@@ -5,6 +5,25 @@
 #include "config/AppConfig.h"
 #include "utils/Logger.h"
 
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QFile>
+#include <QDir>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QStandardPaths>
+
+namespace {
+constexpr int kMaxCallHistory = 500;
+
+QString callHistoryPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+           + "/config/call_history.json";
+}
+}
+
 CallManager::CallManager(QObject* parent)
     : QObject(parent)
 {
@@ -422,7 +441,77 @@ QString CallManager::callStateText() const
 void CallManager::clearCallHistory()
 {
     m_callHistory.clear();
+    saveCallHistory();
     emit callHistoryChanged();
+}
+
+void CallManager::removeCallHistory(int index)
+{
+    if (index < 0 || index >= m_callHistory.size())
+        return;
+    m_callHistory.removeAt(index);
+    saveCallHistory();
+    emit callHistoryChanged();
+}
+
+void CallManager::loadCallHistory()
+{
+    QFile file(callHistoryPath());
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isArray())
+        return;
+
+    m_callHistory.clear();
+    for (const auto& val : doc.array()) {
+        const QJsonObject obj = val.toObject();
+        CallHistoryEntry entry;
+        entry.number = obj["number"].toString();
+        entry.name = obj["name"].toString();
+        entry.direction = obj["direction"].toString();
+        entry.answered = obj["answered"].toBool();
+        entry.accountId = obj["account"].toString();
+        entry.timestamp = QDateTime::fromString(obj["time"].toString(), Qt::ISODate);
+        entry.durationSeconds = obj["duration"].toInt();
+        if (entry.number.isEmpty() || !entry.timestamp.isValid())
+            continue;
+        m_callHistory.append(entry);
+        if (m_callHistory.size() >= kMaxCallHistory)
+            break;
+    }
+
+    LOG_INFO("Loaded " + QString::number(m_callHistory.size()) + " call history entries");
+    emit callHistoryChanged();
+}
+
+void CallManager::saveCallHistory() const
+{
+    QJsonArray arr;
+    for (const auto& entry : m_callHistory) {
+        QJsonObject obj;
+        obj["number"] = entry.number;
+        obj["name"] = entry.name;
+        obj["direction"] = entry.direction;
+        obj["answered"] = entry.answered;
+        obj["account"] = entry.accountId;
+        obj["time"] = entry.timestamp.toString(Qt::ISODate);
+        obj["duration"] = entry.durationSeconds;
+        arr.append(obj);
+    }
+
+    const QString path = callHistoryPath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+
+    // QSaveFile 先写临时文件再原子替换，避免写到一半崩溃损坏记录
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        LOG_WARNING("Failed to save call history: " + path);
+        return;
+    }
+    file.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+    file.commit();
 }
 
 void CallManager::handleIncomingCall(int callId)
@@ -589,17 +678,23 @@ void CallManager::onCallEnded(int callId, const QString& number, int duration)
         emit callFailed(msg);
     }
 
-    // 确定通话方向
-    QString direction = "missed";
-    if (m_activeCall) {
-        if (m_activeCall->direction() == SipCall::CallDirection::Outgoing) {
-            direction = "outgoing";
-        } else {
-            direction = duration > 0 ? "incoming" : "missed";
-        }
+    // 记录通话：方向/对方名称/账号取自真正结束的那通通话（而非当前活跃通话，
+    // 多通话或转接时两者可能不同）
+    if (endedCall) {
+        CallHistoryEntry entry;
+        entry.number = number;
+        // 来电的 remoteName 目前就是号码，与号码相同时不存（界面再按联系人匹配姓名）
+        const QString remoteName = endedCall->remoteName();
+        entry.name = remoteName != number ? remoteName : QString();
+        entry.direction = endedCall->direction() == SipCall::CallDirection::Outgoing
+                              ? QStringLiteral("outgoing") : QStringLiteral("incoming");
+        entry.answered = duration > 0;
+        entry.accountId = endedCall->sipAccount() ? endedCall->sipAccount()->accountId() : QString();
+        // 开始时间：接通的按"挂断时间 - 通话时长"推算，未接通的即为当前时间
+        entry.timestamp = QDateTime::currentDateTime().addSecs(-duration);
+        entry.durationSeconds = duration;
+        addCallHistory(entry);
     }
-
-    addCallHistory(number, number, direction, duration);
     emit callEnded(number, duration);
 
     // 清理活跃通话：仅当前活跃通话结束时才切换；若池中还有其他存活通话
@@ -642,23 +737,16 @@ void CallManager::setActiveCall(SipCall* call)
     emit callStateChanged();
 }
 
-void CallManager::addCallHistory(const QString& number, const QString& name,
-                                  const QString& direction, int duration)
+void CallManager::addCallHistory(const CallHistoryEntry& entry)
 {
-    CallHistoryEntry entry;
-    entry.number = number;
-    entry.name = name.isEmpty() ? number : name;
-    entry.direction = direction;
-    entry.timestamp = QDateTime::currentDateTime();
-    entry.durationSeconds = duration;
-
     m_callHistory.prepend(entry);
 
     // 限制历史记录数量
-    if (m_callHistory.size() > 100) {
+    while (m_callHistory.size() > kMaxCallHistory) {
         m_callHistory.removeLast();
     }
 
+    saveCallHistory();
     emit callHistoryChanged();
 }
 

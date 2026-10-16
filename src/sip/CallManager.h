@@ -19,9 +19,11 @@ class SipAccount;
 struct CallHistoryEntry {
     QString number;
     QString name;
-    QString direction;  // "incoming", "outgoing", "missed"
-    QDateTime timestamp;
-    int durationSeconds;
+    QString direction;      // "incoming"（呼入）/ "outgoing"（外呼）
+    bool answered = false;  // 是否接通：呼入未接通 = 未接来电，外呼未接通 = 未接听/失败
+    QString accountId;      // 所属账号（username@server）
+    QDateTime timestamp;    // 通话开始时间
+    int durationSeconds = 0;
 };
 
 /**
@@ -98,6 +100,11 @@ public:
 
     const QList<CallHistoryEntry>& callHistory() const { return m_callHistory; }
     Q_INVOKABLE void clearCallHistory();
+    void removeCallHistory(int index);
+    /**
+     * @brief 从磁盘加载通话记录（应用启动时调用一次）
+     */
+    void loadCallHistory();
 
     // ─── 内部回调（由 SipAccount/SipCall 调用）─────────────────────────────
 
@@ -127,8 +134,8 @@ private:
      * @brief 解析外呼账号：非空 accountId 精确查找，否则取默认账号
      */
     SipAccount* resolveAccount(const QString& accountId) const;
-    void addCallHistory(const QString& number, const QString& name,
-                        const QString& direction, int duration);
+    void addCallHistory(const CallHistoryEntry& entry);
+    void saveCallHistory() const;
     SipCall* findCall(int callId) const;
 
     // 协商式转接（attended transfer）：hold 原通话 → 呼叫目标 → 接通后 REFER+Replaces

@@ -11,6 +11,21 @@ Item {
     // 呼叫失败提示
     property string errorText: ""
 
+    readonly property string number: numberField.text
+    readonly property bool canCall: number.length > 0 && !callManager.hasActiveCall
+
+    // 号码完全匹配的联系人姓名（无匹配时为空）
+    readonly property string matchedName: {
+        if (number.length === 0)
+            return ""
+        for (var i = 0; i < contactLookup.count; i++) {
+            var item = contactLookup.itemAt(i)
+            if (item && item.number === number)
+                return item.name
+        }
+        return ""
+    }
+
     // 拨号盘按键音
     Repeater {
         id: dialTones
@@ -36,6 +51,17 @@ Item {
         }
     }
 
+    // 联系人查找表（只为匹配姓名，不渲染）
+    Repeater {
+        id: contactLookup
+        model: contactsModel
+
+        Item {
+            property string name: model.name
+            property string number: model.number
+        }
+    }
+
     function playKeyTone(key) {
         for (var i = 0; i < dialTones.count; i++) {
             var item = dialTones.itemAt(i)
@@ -44,6 +70,24 @@ Item {
                 break
             }
         }
+    }
+
+    function appendDigit(digit) {
+        numberField.insert(numberField.cursorPosition, digit)
+        numberField.forceActiveFocus()
+    }
+
+    function backspace() {
+        if (numberField.selectedText.length > 0) {
+            numberField.remove(numberField.selectionStart, numberField.selectionEnd)
+        } else if (numberField.cursorPosition > 0) {
+            numberField.remove(numberField.cursorPosition - 1, numberField.cursorPosition)
+        }
+    }
+
+    function dial() {
+        if (canCall)
+            callManager.makeCall(number, false)
     }
 
     Connections {
@@ -60,113 +104,150 @@ Item {
         onTriggered: dialerView.errorText = ""
     }
 
+    // 页面可见时自动聚焦号码框，可直接用实体键盘输入
+    onVisibleChanged: if (visible) numberField.forceActiveFocus()
+    Component.onCompleted: numberField.forceActiveFocus()
+
     ColumnLayout {
         anchors.centerIn: parent
-        spacing: 28
+        spacing: 0
 
-        // 号码显示（无框大字体，手机拨号盘风格）
+        // ── 号码显示区（无框大字体，手机拨号盘风格）──
         TextField {
             id: numberField
-            Layout.preferredWidth: 340
+            Layout.preferredWidth: 360
+            Layout.preferredHeight: 56
             Layout.alignment: Qt.AlignHCenter
-            text: ""
             placeholderText: "Enter number"
-            font.pixelSize: text.length > 16 ? 24 : (text.length > 12 ? 28 : 34)
-            font.weight: Font.Medium
-            font.letterSpacing: 1
+            font.pixelSize: text.length > 18 ? 22 : (text.length > 13 ? 28 : 36)
+            font.weight: Font.Light
+            font.letterSpacing: 1.5
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            placeholderTextColor: Theme.textMuted
+            // 有号码或鼠标悬停在文字区域时隐藏提示文字，否则显示。
+            // 注：Material 风格的 TextField 有内容时会把提示文字浮到上方而不是隐藏，需显式置透明
+            placeholderTextColor: (text.length > 0 || textHover.hovered) ? "transparent" : Theme.textMuted
+            Behavior on placeholderTextColor { ColorAnimation { duration: 150 } }
             color: Theme.textPrimary
             selectByMouse: true
-            inputMethodHints: Qt.ImhDigitsOnly
+            inputMethodHints: Qt.ImhDialableCharactersOnly
+            background: Item {}
 
-            Keys.onReturnPressed: {
-                if (numberField.text.length > 0 && !callManager.hasActiveCall) {
-                    callManager.makeCall(numberField.text, false)
+            // 输入框其余空白处用普通箭头，只有文字区域显示 I 形光标
+            HoverHandler { cursorShape: Qt.ArrowCursor }
+
+            TextMetrics {
+                id: placeholderMetrics
+                font: numberField.font
+                text: numberField.placeholderText
+            }
+
+            // 文字区域：有号码时为号码的宽度，无号码时为提示文字的宽度
+            Item {
+                anchors.centerIn: parent
+                width: (numberField.text.length > 0 ? numberField.contentWidth
+                                                     : placeholderMetrics.advanceWidth) + 8
+                height: numberField.contentHeight
+
+                HoverHandler {
+                    id: textHover
+                    cursorShape: Qt.IBeamCursor
                 }
             }
 
-            background: Rectangle {
-                color: "transparent"
-                height: 56
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: numberField.activeFocus ? 2 : 1
-                    color: numberField.activeFocus ? Theme.accent : Theme.border
+            Behavior on font.pixelSize { NumberAnimation { duration: 120 } }
 
-                    Behavior on color { ColorAnimation { duration: 120 } }
-                    Behavior on height { PropertyAnimation { duration: 120 } }
+            // 只保留拨号字符，粘贴带空格/横杠的号码时自动过滤
+            onTextEdited: {
+                var filtered = text.replace(/[^0-9*#+]/g, "")
+                if (filtered !== text)
+                    text = filtered
+            }
+
+            Keys.onPressed: function(event) {
+                // 实体键盘输入数字时同步播放按键音并高亮对应按键
+                if (event.text.length === 1 && "0123456789*#".indexOf(event.text) >= 0) {
+                    dialerView.playKeyTone(event.text)
+                    numberPad.flash(event.text)
+                } else if (event.key === Qt.Key_Escape) {
+                    numberField.clear()
+                    event.accepted = true
                 }
             }
+            Keys.onReturnPressed: dialerView.dial()
+            Keys.onEnterPressed: dialerView.dial()
         }
 
-        // 数字键盘
+        // 联系人匹配提示（固定占位高度，避免出现/消失时布局跳动）
+        Label {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredHeight: 20
+            Layout.bottomMargin: 20
+            text: dialerView.matchedName
+            font.pixelSize: 14
+            font.weight: Font.Medium
+            color: Theme.accent
+            opacity: text.length > 0 ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 150 } }
+        }
+
+        // ── 数字键盘 ──
         NumberPad {
             id: numberPad
             Layout.alignment: Qt.AlignHCenter
-            onDigitPressed: function(digit) {
-                dialerView.playKeyTone(digit)
-                numberField.text += digit
-            }
+            onKeyDown: function(digit) { dialerView.playKeyTone(digit) }
+            onDigitPressed: function(digit) { dialerView.appendDigit(digit) }
         }
 
-        // 呼叫按钮行
+        // ── 操作行：左侧占位 | 呼叫 | 删除（与键盘三列对齐）──
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
-            spacing: 20
+            Layout.topMargin: 22
+            spacing: numberPad.columnSpacing
 
-            // 清除按钮
-            RoundButton {
-                icon.source: "qrc:/icons/backspace.svg"
-                icon.color: Theme.textSecondary
-                icon.width: 20
-                icon.height: 20
-                visible: numberField.text.length > 0
-                Material.background: Theme.cardHover
-                Material.elevation: 0
-                onClicked: {
-                    if (numberField.text.length > 0) {
-                        numberField.text = numberField.text.slice(0, -1)
-                    }
-                }
+            Item {
+                Layout.preferredWidth: numberPad.buttonSize
+                Layout.preferredHeight: numberPad.buttonSize
             }
 
-            // 呼叫按钮（圆形绿色 + 电话图标）
-            Item {
-                Layout.preferredWidth: 72
-                Layout.preferredHeight: 72
+            // 呼叫按钮（圆形绿色 + 电话图标），无号码时淡化禁用
+            AbstractButton {
+                id: callButton
+                Layout.preferredWidth: numberPad.buttonSize
+                Layout.preferredHeight: numberPad.buttonSize
+                enabled: dialerView.canCall
+                focusPolicy: Qt.NoFocus
+                hoverEnabled: true
+                onClicked: dialerView.dial()
 
-                // 外发光
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 72
-                    height: 72
-                    radius: 36
-                    color: Theme.success
-                    opacity: callButtonMouse.containsMouse ? 0.28 : 0.16
-                    visible: callButtonBg.visible
+                HoverHandler { cursorShape: callButton.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
 
-                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                background: Item {
+                    // 悬停光晕
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: parent.width + 10
+                        height: width
+                        radius: width / 2
+                        color: Theme.success
+                        opacity: callButton.enabled && callButton.hovered ? 0.18 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: callButton.pressed ? Theme.successPressed : Theme.success
+                        opacity: callButton.enabled ? 1 : 0.35
+                        scale: callButton.pressed ? 0.94 : 1.0
+
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                        Behavior on scale { NumberAnimation { duration: 100 } }
+                    }
                 }
 
-                // 按钮背景
-                Rectangle {
-                    id: callButtonBg
-                    anchors.centerIn: parent
-                    width: 64
-                    height: 64
-                    radius: 32
-                    color: callButtonMouse.pressed ? Theme.successPressed : Theme.success
-                    visible: numberField.text.length > 0
-                    scale: callButtonMouse.pressed ? 0.94 : 1.0
-
-                    Behavior on color { ColorAnimation { duration: 150 } }
-                    Behavior on scale { NumberAnimation { duration: 100 } }
-
-                    // 电话图标
+                contentItem: Item {
                     Image {
                         anchors.centerIn: parent
                         width: 28
@@ -176,24 +257,52 @@ Item {
                         fillMode: Image.PreserveAspectFit
                     }
                 }
+            }
 
-                MouseArea {
-                    id: callButtonMouse
-                    anchors.fill: parent
+            // 删除按钮：单击删一位，长按连续删除，双击清空
+            Item {
+                Layout.preferredWidth: numberPad.buttonSize
+                Layout.preferredHeight: numberPad.buttonSize
+
+                AbstractButton {
+                    id: backspaceButton
+                    anchors.centerIn: parent
+                    width: 48
+                    height: 48
+                    focusPolicy: Qt.NoFocus
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (numberField.text.length > 0) {
-                            callManager.makeCall(numberField.text, false)
+                    autoRepeat: true
+                    autoRepeatDelay: 400
+                    autoRepeatInterval: 60
+                    visible: opacity > 0
+                    opacity: dialerView.number.length > 0 ? 1 : 0
+                    onClicked: dialerView.backspace()
+                    onDoubleClicked: numberField.clear()
+
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
+
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 800
+                    ToolTip.text: "Hold to delete, double-click to clear"
+
+                    background: Rectangle {
+                        radius: width / 2
+                        color: backspaceButton.pressed ? Theme.divider
+                             : (backspaceButton.hovered ? Theme.cardHover : "transparent")
+                        Behavior on color { ColorAnimation { duration: 100 } }
+                    }
+
+                    contentItem: Item {
+                        Image {
+                            anchors.centerIn: parent
+                            width: 22
+                            height: 22
+                            sourceSize: Qt.size(22, 22)
+                            source: "qrc:/icons/backspace.svg"
+                            fillMode: Image.PreserveAspectFit
                         }
                     }
                 }
-            }
-
-            // 占位
-            Item {
-                Layout.preferredWidth: 48
-                Layout.preferredHeight: 48
             }
         }
     }
@@ -208,8 +317,8 @@ Item {
         height: 36
         radius: 18
         color: Theme.danger
-        visible: dialerView.errorText !== ""
-        opacity: visible ? 1 : 0
+        visible: opacity > 0
+        opacity: dialerView.errorText !== "" ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
 
         Label {

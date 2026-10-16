@@ -174,21 +174,35 @@ Item {
         }
     }
 
-    // 页面头部：大标题 + 说明
+    // 页面头部：大标题 + 说明，右侧可放操作按钮（actions）
     component PageHeader: ColumnLayout {
+        id: pageHeader
         property string title: ""
         property string description: ""
+        property alias actions: pageActionRow.data
         Layout.fillWidth: true
         Layout.bottomMargin: 4
         spacing: 4
-        Label {
-            text: parent.title
-            font.pixelSize: 22
-            font.bold: true
-            color: Theme.textPrimary
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                text: pageHeader.title
+                font.pixelSize: 22
+                font.bold: true
+                color: Theme.textPrimary
+            }
+            RowLayout {
+                id: pageActionRow
+                spacing: 8
+                Layout.fillWidth: false
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            }
         }
         Label {
-            text: parent.description
+            visible: pageHeader.description !== ""
+            text: pageHeader.description
             font.pixelSize: 13
             color: Theme.textSecondary
         }
@@ -496,14 +510,8 @@ Item {
 
                     PageHeader {
                         title: "Accounts"
-                        description: "Manage SIP accounts. Toggle a switch to register or unregister."
-                    }
 
-                    SettingsCard {
-                        title: "SIP Accounts"
-                        subtitle: accountManager.count + " of " + accountManager.maxAccounts + " configured"
-
-                        headerActions: [
+                        actions: [
                             PrimaryButton {
                                 text: addForm.visible && editingAccountId === "" ? "Close" : "Add Account"
                                 icon.source: addForm.visible && editingAccountId === "" ? "" : "qrc:/icons/add.svg"
@@ -525,7 +533,9 @@ Item {
                                 }
                             }
                         ]
+                    }
 
+                    SettingsCard {
                         // 空状态
                         Item {
                             visible: accountManager.count === 0
@@ -1233,6 +1243,26 @@ Item {
                     PageHeader {
                         title: "General"
                         description: "Call handling preferences."
+
+                        // 版本号取自 main.cpp 中 app.setApplicationVersion()
+                        actions: [
+                            Rectangle {
+                                implicitWidth: versionLabel.implicitWidth + 20
+                                implicitHeight: 26
+                                radius: 13
+                                color: Theme.cardHover
+                                border.width: 1
+                                border.color: Theme.divider
+
+                                Label {
+                                    id: versionLabel
+                                    anchors.centerIn: parent
+                                    text: "Version v" + Qt.application.version
+                                    font.pixelSize: 12
+                                    color: Theme.textSecondary
+                                }
+                            }
+                        ]
                     }
 
                     SettingsCard {
