@@ -12,6 +12,7 @@ ApplicationWindow {
     minimumHeight: 520
     visible: true
     title: "Voice9 Phone"
+    color: Theme.contentBg
 
     // 关闭窗口时隐藏到系统托盘，程序继续在后台运行（类似微信）
     onClosing: function(close) {
@@ -19,20 +20,12 @@ ApplicationWindow {
         trayManager.hideWindow()
     }
 
+    // 浅色 Material 主题；颜色统一由 Theme 单例提供。
+    // 注意：不要在窗口上设置 Material.background，Material 风格会把它当作所有按钮的底色
     Material.theme: Material.Light
-    Material.accent: "#14B8A6"
-
-    // ─── 全局样式常量 ───────────────────────────────────────────────
-    readonly property color primaryColor: "#14B8A6"
-    readonly property color successColor: "#2ECC71"
-    readonly property color errorColor: "#E74C3C"
-    readonly property color warningColor: "#F39C12"
-    readonly property color textPrimary: "#2C3E50"
-    readonly property color textSecondary: "#78848D"
-    readonly property color bgLight: "#F7F9FB"
-    readonly property color cardBg: "#FFFFFF"
-    readonly property color borderColor: "#E8ECF0"
-    readonly property color dividerColor: "#DDE2E6"
+    Material.accent: Theme.accent
+    Material.primary: Theme.accent
+    Material.foreground: Theme.textPrimary
 
     // 通话界面覆盖层
     CallView {
@@ -50,95 +43,89 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        // ─── 左侧导航栏（深色 + 圆角图标按钮）───────────────────────
+        // ─── 左侧导航栏（白底 + 圆角选中底）────────────────────────
         Rectangle {
             Layout.preferredWidth: 72
             Layout.fillHeight: true
-            color: "#6B7280"
+            color: Theme.sidebar
+
+            // 与内容区的分隔线
+            Rectangle {
+                anchors.right: parent.right
+                width: 1
+                height: parent.height
+                color: Theme.divider
+            }
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 6
+                spacing: 4
 
-                // Logo 区域
-                Rectangle {
+                // Logo 区域：圆角方块徽标
+                Item {
                     Layout.preferredHeight: 68
                     Layout.fillWidth: true
-                    color: "#5B6470"
 
-                    Label {
+                    Rectangle {
                         anchors.centerIn: parent
-                        text: "V9"
-                        font.pixelSize: 22
-                        font.bold: true
-                        font.letterSpacing: 1
-                        color: "#FFFFFF"
+                        width: 40
+                        height: 40
+                        radius: 12
+                        color: Theme.accent
+
+                        Label {
+                            anchors.centerIn: parent
+                            text: "V9"
+                            font.pixelSize: 15
+                            font.bold: true
+                            font.letterSpacing: 1
+                            color: Theme.accentText
+                        }
                     }
                 }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 1
-                    color: "#7B8490"
-                }
+                Item { Layout.preferredHeight: 8 }
 
-                Item { Layout.preferredHeight: 12 }
-
-                // 导航按钮
+                // 导航按钮：选中态直接绑定当前页索引
                 NavButton {
-                    id: navDialer
-                    iconSourceGray: "qrc:/icons/nav_dialer_gray.svg"
-                    iconSourceWhite: "qrc:/icons/nav_dialer_white.svg"
+                    iconSource: "qrc:/icons/nav_dialer_gray.svg"
+                    iconSourceActive: "qrc:/icons/nav_dialer_active.svg"
                     label: "Dialer"
-                    navChecked: true
+                    navChecked: stackView.currentIndex === 0
                     Layout.fillWidth: true
-                    onClicked: {
-                        stackView.currentIndex = 0
-                        setAllNavUnchecked()
-                        navChecked = true
-                    }
+                    onClicked: stackView.currentIndex = 0
                 }
 
                 NavButton {
-                    id: navContacts
-                    iconSourceGray: "qrc:/icons/nav_contacts_gray.svg"
-                    iconSourceWhite: "qrc:/icons/nav_contacts_white.svg"
+                    iconSource: "qrc:/icons/nav_contacts_gray.svg"
+                    iconSourceActive: "qrc:/icons/nav_contacts_active.svg"
                     label: "Contacts"
+                    navChecked: stackView.currentIndex === 1
                     Layout.fillWidth: true
-                    onClicked: {
-                        stackView.currentIndex = 1
-                        setAllNavUnchecked()
-                        navChecked = true
-                    }
+                    onClicked: stackView.currentIndex = 1
                 }
 
                 NavButton {
-                    id: navHistory
-                    iconSourceGray: "qrc:/icons/nav_history_gray.svg"
-                    iconSourceWhite: "qrc:/icons/nav_history_white.svg"
+                    iconSource: "qrc:/icons/nav_history_gray.svg"
+                    iconSourceActive: "qrc:/icons/nav_history_active.svg"
                     label: "History"
+                    navChecked: stackView.currentIndex === 2
                     Layout.fillWidth: true
-                    onClicked: {
-                        stackView.currentIndex = 2
-                        setAllNavUnchecked()
-                        navChecked = true
-                    }
+                    onClicked: stackView.currentIndex = 2
                 }
 
                 Item { Layout.fillHeight: true }
 
                 NavButton {
-                    id: navSettings
-                    iconSourceGray: "qrc:/icons/nav_settings_gray.svg"
-                    iconSourceWhite: "qrc:/icons/nav_settings_white.svg"
+                    iconSource: "qrc:/icons/nav_settings_gray.svg"
+                    iconSourceActive: "qrc:/icons/nav_settings_active.svg"
                     label: "Settings"
+                    navChecked: stackView.currentIndex === 3
                     Layout.fillWidth: true
-                    onClicked: {
-                        stackView.currentIndex = 3
-                        setAllNavUnchecked()
-                        navChecked = true
-                    }
+                    onClicked: stackView.currentIndex = 3
                 }
+
+                Item { Layout.preferredHeight: 8 }
             }
         }
 
@@ -151,7 +138,7 @@ ApplicationWindow {
             // 顶部状态栏
             CallStatusBar {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 44
+                Layout.preferredHeight: 48
             }
 
             // 内容 StackView
@@ -166,12 +153,5 @@ ApplicationWindow {
                 SettingsView {}
             }
         }
-    }
-
-    function setAllNavUnchecked() {
-        navDialer.navChecked = false
-        navContacts.navChecked = false
-        navHistory.navChecked = false
-        navSettings.navChecked = false
     }
 }

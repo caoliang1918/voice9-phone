@@ -4,21 +4,11 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import QtMultimedia
+import Voice9Phone
 
+// 设置页：左侧分区导航 + 右侧分组卡片（参考 macOS 系统设置布局）
 Item {
     id: settingsView
-
-    // ─── 全局样式常量（与主窗口保持一致的设计语言）─────────────────────
-    readonly property color primaryColor: "#14B8A6"       // 主色（青绿）
-    readonly property color successColor: "#2ECC71"       // 成功/在线（绿）
-    readonly property color errorColor: "#E74C3C"         // 错误/挂断（红）
-    readonly property color warningColor: "#F39C12"       // 警告（橙）
-    readonly property color textPrimary: "#2C3E50"        // 主文字
-    readonly property color textSecondary: "#78848D"      // 次级文字
-    readonly property color bgLight: "#F7F9FB"            // 浅背景
-    readonly property color cardBg: "#FFFFFF"             // 卡片背景
-    readonly property color borderColor: "#E8ECF0"        // 边框线
-    readonly property color dividerColor: "#DDE2E6"       // 分割线
 
     // 当前正在编辑的账号 ID，空字符串表示新增
     property string editingAccountId: ""
@@ -29,8 +19,17 @@ Item {
     readonly property int regStateRegistered: 2
     readonly property int regStateFailed: 3
 
-    // 当前选中的 Tab 索引
-    property int currentTabIndex: 0
+    // 当前选中的分区索引
+    property int currentSection: 0
+
+    // 分区导航数据
+    readonly property var sections: [
+        { label: "Accounts", icon: "accounts", desc: "SIP accounts and registration" },
+        { label: "Audio",    icon: "audio",    desc: "Devices, levels and ring tone" },
+        { label: "Video",    icon: "video",    desc: "Camera selection" },
+        { label: "Network",  icon: "network",  desc: "DTMF, encryption, ports and codecs" },
+        { label: "General",  icon: "general",  desc: "Auto answer and app behaviour" }
+    ]
 
     // ─── 铃声文件路径解析 ─────────────────────────────────────────
     // 内置资源（如 "ring.wav"）→ qrc:/sounds/ring.wav
@@ -46,341 +45,756 @@ Item {
         return "qrc:/sounds/" + fileName
     }
 
-    ColumnLayout {
+    // ═══════════════════════════════════════════════════════════════
+    // 可复用内联组件
+    // ═══════════════════════════════════════════════════════════════
+
+    // 分组卡片：白底圆角 + 可选标题/副标题 + 右上角操作位，内容按行堆叠
+    component SettingsCard: Rectangle {
+        id: card
+        property string title: ""
+        property string subtitle: ""
+        default property alias content: cardBody.data
+        property alias headerActions: headerActionRow.data
+
+        Layout.fillWidth: true
+        implicitHeight: cardColumn.implicitHeight
+        radius: 14
+        color: Theme.card
+        border.width: 1
+        border.color: Theme.divider
+
+        ColumnLayout {
+            id: cardColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            spacing: 0
+
+            // 标题区
+            RowLayout {
+                visible: card.title !== ""
+                Layout.fillWidth: true
+                Layout.leftMargin: 20
+                Layout.rightMargin: 16
+                Layout.topMargin: 16
+                Layout.bottomMargin: 8
+                spacing: 12
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label {
+                        text: card.title
+                        font.pixelSize: 15
+                        font.weight: Font.DemiBold
+                        color: Theme.textPrimary
+                    }
+                    Label {
+                        visible: card.subtitle !== ""
+                        text: card.subtitle
+                        font.pixelSize: 12
+                        color: Theme.textSecondary
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                }
+
+                RowLayout {
+                    id: headerActionRow
+                    spacing: 8
+                    Layout.fillWidth: false
+                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                }
+            }
+
+            ColumnLayout {
+                id: cardBody
+                Layout.fillWidth: true
+                spacing: 0
+            }
+        }
+    }
+
+    // 设置行：左侧标题 + 说明，右侧控件；默认带底部分隔线
+    component SettingsRow: Item {
+        id: row
+        property string title: ""
+        property string description: ""
+        property bool last: false
+        default property alias controls: controlRow.data
+
+        Layout.fillWidth: true
+        implicitHeight: Math.max(52, rowLayout.implicitHeight + 24)
+
+        RowLayout {
+            id: rowLayout
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: 20
+            anchors.rightMargin: 16
+            spacing: 16
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Label {
+                    text: row.title
+                    font.pixelSize: 13
+                    color: row.enabled ? Theme.textPrimary : Theme.textMuted
+                }
+                Label {
+                    visible: row.description !== ""
+                    text: row.description
+                    font.pixelSize: 12
+                    color: Theme.textSecondary
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+            }
+
+            // 嵌套 Layout 的 fillWidth 默认为 true，须显式关闭，否则控件会浮在中间无法右对齐
+            RowLayout {
+                id: controlRow
+                spacing: 10
+                Layout.fillWidth: false
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            }
+        }
+
+        Rectangle {
+            visible: !row.last
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 20
+            height: 1
+            color: Theme.divider
+        }
+    }
+
+    // 页面头部：大标题 + 说明
+    component PageHeader: ColumnLayout {
+        property string title: ""
+        property string description: ""
+        Layout.fillWidth: true
+        Layout.bottomMargin: 4
+        spacing: 4
+        Label {
+            text: parent.title
+            font.pixelSize: 22
+            font.bold: true
+            color: Theme.textPrimary
+        }
+        Label {
+            text: parent.description
+            font.pixelSize: 13
+            color: Theme.textSecondary
+        }
+    }
+
+    // 统一样式的开关（胶囊 + 白色滑块）
+    component StyledSwitch: Switch {
+        id: sw
+        property color onColor: Theme.accent
+        leftPadding: 0
+        rightPadding: 0
+        implicitWidth: 44
+        implicitHeight: 26
+
+        indicator: Rectangle {
+            width: 44
+            height: 26
+            radius: 13
+            anchors.verticalCenter: parent.verticalCenter
+            color: sw.checked ? sw.onColor : Theme.border
+            opacity: sw.enabled ? 1 : 0.5
+
+            Rectangle {
+                x: sw.checked ? parent.width - width - 3 : 3
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20
+                height: 20
+                radius: 10
+                color: "white"
+                Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.InOutQuad } }
+            }
+            Behavior on color { ColorAnimation { duration: 150 } }
+        }
+    }
+
+    // 标准下拉框尺寸
+    component SettingsCombo: ComboBox {
+        Layout.preferredWidth: 260
+        implicitHeight: 36
+        font.pixelSize: 13
+    }
+
+    // 标准输入框样式
+    // 不用 placeholderText：Material 风格会把占位文字上浮到输入框上方，与外部标签重影；
+    // 改用 hint 自绘，仅在字段为空时显示在框内
+    component SettingsField: TextField {
+        id: field
+        property string hint: ""
+        placeholderText: ""
+        implicitHeight: 36
+        font.pixelSize: 13
+        color: Theme.textPrimary
+        leftPadding: 12
+        rightPadding: 12
+        background: Rectangle {
+            radius: 8
+            color: field.readOnly ? Theme.cardHover : Theme.inputBg
+            border.width: 1
+            border.color: field.activeFocus ? Theme.accent : Theme.border
+            Behavior on border.color { ColorAnimation { duration: 120 } }
+
+            Label {
+                visible: field.length === 0 && field.preeditText === ""
+                anchors.fill: parent
+                anchors.leftMargin: field.leftPadding
+                anchors.rightMargin: field.rightPadding
+                text: field.hint
+                font: field.font
+                color: Theme.textMuted
+                elide: Text.ElideRight
+                horizontalAlignment: field.horizontalAlignment
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+    }
+
+    // 主按钮
+    component PrimaryButton: Button {
+        property color bgColor: Theme.accent
+        implicitHeight: 36
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+        Material.background: bgColor
+        Material.foreground: "white"
+        Material.elevation: 0
+        Material.roundedScale: Material.SmallScale
+    }
+
+    // 端口行：开关启用 + 端口输入（开关关闭时端口写 0）
+    component PortRow: SettingsRow {
+        id: portRow
+        property int defaultPort: 0
+        property int port: 0
+        signal commit(int value)
+
+        onPortChanged: {
+            if (!portField.activeFocus) {
+                portField.text = port > 0 ? String(port) : String(defaultPort)
+            }
+        }
+
+        SettingsField {
+            id: portField
+            visible: portSwitch.checked
+            Layout.preferredWidth: 100
+            horizontalAlignment: Text.AlignHCenter
+            hint: String(portRow.defaultPort)
+            validator: IntValidator { bottom: 1024; top: 65535 }
+            Component.onCompleted: text = portRow.port > 0 ? String(portRow.port) : String(portRow.defaultPort)
+            onAccepted: {
+                var p = parseInt(text)
+                if (p >= 1024 && p <= 65535) portRow.commit(p)
+            }
+        }
+        StyledSwitch {
+            id: portSwitch
+            checked: portRow.port > 0
+            onToggled: portRow.commit(checked ? portRow.defaultPort : 0)
+        }
+    }
+
+    // 分段选择器（DTMF 发送方式）
+    component SegmentedControl: Rectangle {
+        id: seg
+        property var options: []
+        property string value: ""
+        signal selected(string option)
+
+        implicitWidth: segRow.implicitWidth + 8
+        implicitHeight: 34
+        radius: 9
+        color: Theme.cardHover
+        border.width: 1
+        border.color: Theme.divider
+
+        Row {
+            id: segRow
+            anchors.centerIn: parent
+            spacing: 4
+            Repeater {
+                model: seg.options
+                Rectangle {
+                    readonly property bool active: seg.value === modelData.value
+                    width: segLabel.implicitWidth + 28
+                    height: 26
+                    radius: 6
+                    color: active ? Theme.card : (segArea.containsMouse ? "#08000000" : "transparent")
+                    border.width: active ? 1 : 0
+                    border.color: Theme.divider
+                    Behavior on color { ColorAnimation { duration: 100 } }
+
+                    Label {
+                        id: segLabel
+                        anchors.centerIn: parent
+                        text: modelData.label
+                        font.pixelSize: 13
+                        font.weight: parent.active ? Font.DemiBold : Font.Normal
+                        color: parent.active ? Theme.accent : Theme.textSecondary
+                    }
+                    MouseArea {
+                        id: segArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: seg.selected(modelData.value)
+                    }
+                }
+            }
+        }
+    }
+
+    // 状态胶囊（账号注册状态）
+    component StatusPill: Rectangle {
+        property string text: ""
+        property color tint: Theme.textSecondary
+        implicitWidth: pillLabel.implicitWidth + 18
+        implicitHeight: 22
+        radius: 11
+        color: Qt.rgba(tint.r, tint.g, tint.b, 0.12)
+        Label {
+            id: pillLabel
+            anchors.centerIn: parent
+            text: parent.text
+            font.pixelSize: 11
+            font.weight: Font.DemiBold
+            color: parent.tint
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 布局：左侧分区导航 | 右侧内容
+    // ═══════════════════════════════════════════════════════════════
+    RowLayout {
         anchors.fill: parent
         spacing: 0
 
-        // ─── Tab 导航栏（参考 Linphone 橙色顶栏）─────────────────────
+        // ── 左侧分区导航 ──────────────────────────────────────────
         Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 48
-            color: primaryColor
+            Layout.preferredWidth: 216
+            Layout.fillHeight: true
+            color: Theme.contentBg
 
-            RowLayout {
+            Rectangle {
+                anchors.right: parent.right
+                width: 1
+                height: parent.height
+                color: Theme.divider
+            }
+
+            ColumnLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                spacing: 0
+                anchors.margins: 16
+                spacing: 4
+
+                Label {
+                    text: "Settings"
+                    font.pixelSize: 20
+                    font.bold: true
+                    color: Theme.textPrimary
+                    Layout.leftMargin: 8
+                    Layout.bottomMargin: 12
+                }
 
                 Repeater {
-                    model: [
-                        { label: "SIP Accounts", icon: "\u260E" },
-                        { label: "Audio",        icon: "\uD83D\uDD0A" },
-                        { label: "Video",        icon: "\uD83C\uDFA5" },
-                        { label: "Network",      icon: "\uD83C\uDF10" },
-                        { label: "General",      icon: "\u2699" }
-                    ]
+                    model: settingsView.sections
 
-                    Item {
+                    Rectangle {
+                        id: navItem
+                        readonly property bool selected: settingsView.currentSection === index
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
+                        implicitHeight: 40
+                        radius: 10
+                        color: selected ? Theme.accentSoft
+                                        : (navArea.containsMouse ? Theme.cardHover : "transparent")
+                        Behavior on color { ColorAnimation { duration: 100 } }
 
-                        Rectangle {
+                        RowLayout {
                             anchors.fill: parent
-                            color: settingsView.currentTabIndex === index
-                                   ? Qt.rgba(1, 1, 1, 0.2)
-                                   : "transparent"
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 10
 
-                            Behavior on color { ColorAnimation { duration: 150 } }
-
-                            RowLayout {
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                Label {
-                                    text: modelData.icon
-                                    font.pixelSize: 16
-                                    color: "#FFFFFF"
-                                }
-
-                                Label {
-                                    text: modelData.label
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
-                                    color: "#FFFFFF"
-                                }
+                            Image {
+                                width: 18
+                                height: 18
+                                sourceSize: Qt.size(18, 18)
+                                source: "qrc:/icons/sec_" + modelData.icon
+                                        + (navItem.selected ? "_active.svg" : "_gray.svg")
+                            }
+                            Label {
+                                text: modelData.label
+                                font.pixelSize: 13
+                                font.weight: navItem.selected ? Font.DemiBold : Font.Normal
+                                color: navItem.selected ? Theme.accent : Theme.textPrimary
+                                Layout.fillWidth: true
                             }
                         }
 
                         MouseArea {
+                            id: navArea
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: settingsView.currentTabIndex = index
+                            onClicked: settingsView.currentSection = index
                         }
                     }
                 }
-            }
 
-            // 底部细线
-            Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: 1
-                color: Qt.rgba(1, 1, 1, 0.15)
+                Item { Layout.fillHeight: true }
+
+                // 保存按钮：固定在导航底部，所有分区可见
+                PrimaryButton {
+                    Layout.fillWidth: true
+                    implicitHeight: 40
+                    text: "Save Settings"
+                    icon.source: "qrc:/icons/check.svg"
+                    icon.width: 16
+                    icon.height: 16
+                    onClicked: appConfig.save()
+                }
             }
         }
 
-        // ─── 内容区（StackLayout 切换 Tab）───────────────────────────
+        // ── 右侧内容区（StackLayout 切换分区）─────────────────────
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: settingsView.currentTabIndex
+            currentIndex: settingsView.currentSection
 
-            // ═══════════════════════════════════════════════════════
-            // Tab 0: SIP Accounts
+            // ════════════════════════════════════════════════════════
+            // 0: Accounts
             // ════════════════════════════════════════════════════════
             Flickable {
-                contentHeight: sipContent.height + 32
+                contentHeight: accountsPage.implicitHeight + 64
                 clip: true
+                ScrollBar.vertical: ScrollBar {}
 
                 ColumnLayout {
-                    id: sipContent
+                    id: accountsPage
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 24
-                    spacing: 24
+                    anchors.margins: 32
+                    spacing: 20
 
-                    // ── Section Header ──────────────────────────────
-                    Label {
-                        text: "SIP Accounts"
-                        font.pixelSize: 22
-                        font.bold: true
-                        color: textPrimary
+                    PageHeader {
+                        title: "Accounts"
+                        description: "Manage SIP accounts. Toggle a switch to register or unregister."
                     }
 
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 1
-                        color: dividerColor
-                    }
+                    SettingsCard {
+                        title: "SIP Accounts"
+                        subtitle: accountManager.count + " of " + accountManager.maxAccounts + " configured"
 
-                    // ── 账号列表 ────────────────────────────────────
-                    ListView {
-                        Layout.fillWidth: true
-                        implicitHeight: {
-                            var n = Math.min(accountManager.count, 8)
-                            return n * 52 + Math.max(0, n - 1) * 8
-                        }
-                        clip: true
-                        spacing: 8
-                        model: accountManager
-
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                        delegate: Rectangle {
-                            width: ListView.view.width
-                            height: 52
-                            radius: 10
-                            color: "#F5F7FA"
-                            border.color: borderColor
-                            border.width: 1
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 16
-                                anchors.rightMargin: 16
-                                spacing: 12
-
-                                // 注册状态指示点
-                                Rectangle {
-                                    id: regDot
-                                    width: 10
-                                    height: 10
-                                    radius: 5
-                                    color: {
-                                        if (regState === regStateRegistered) return successColor
-                                        if (regState === regStateFailed) return errorColor
-                                        return textSecondary
-                                    }
-
-                                    // Windows 上 color 绑定变化不触发立即重绘，用 Behavior 强制刷新
-                                    Behavior on color {
-                                        ColorAnimation { duration: 0 }
-                                    }
-                                }
-
-                                // 账号名
-                                Label {
-                                    Layout.maximumWidth: 140
-                                    text: displayName !== "" ? displayName : username
-                                    font.bold: true
-                                    font.pixelSize: 14
-                                    color: textPrimary
-                                    elide: Text.ElideRight
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                // 服务器地址
-                                Label {
-                                    Layout.maximumWidth: 260
-                                    text: "sip:" + username + "@" + server
-                                          + "(" + transport.toLowerCase() + ")"
-                                    font.pixelSize: 12
-                                    color: textSecondary
-                                    elide: Text.ElideRight
-                                }
-
-                                // 注册开关
-                                Switch {
-                                    id: regSwitch
-                                    checked: regState === regStateRegistered
-                                             || regState === regStateRegistering
-                                    onClicked: {
-                                        if (checked) {
-                                            accountManager.reRegister(accountId)
-                                        } else {
-                                            accountManager.unregisterAccount(accountId)
-                                        }
-                                    }
-
-                                    indicator: Rectangle {
-                                        implicitWidth: 40
-                                        implicitHeight: 22
-                                        x: regSwitch.leftPadding
-                                        y: parent.height / 2 - height / 2
-                                        radius: 11
-                                        color: regSwitch.checked ? successColor : "#E0E5E9"
-                                        border.color: regSwitch.checked ? successColor : "#BDC3C7"
-
-                                        Rectangle {
-                                            x: regSwitch.checked ? parent.width - width - 2 : 2
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: 18
-                                            height: 18
-                                            radius: 9
-                                            color: "white"
-                                            Behavior on x { PropertyAnimation { duration: 150; easing.type: Easing.InOutQuad } }
-                                        }
-                                        Behavior on color { ColorAnimation { duration: 150 } }
-                                        Behavior on border.color { ColorAnimation { duration: 150 } }
-                                    }
-                                }
-
-                                // 编辑按钮
-                                ToolButton {
-                                    icon.source: "qrc:/icons/edit.svg"
-                                    icon.width: 18
-                                    icon.height: 18
-                                    flat: true
-                                    onClicked: {
-                                        editingAccountId = accountId
-                                        newServer.text = server
-                                        newUsername.text = username
-                                        newPassword.text = password
-                                        newDisplayName.text = displayName
-                                        newTransport.currentIndex = newTransport.find(transport)
+                        headerActions: [
+                            PrimaryButton {
+                                text: addForm.visible && editingAccountId === "" ? "Close" : "Add Account"
+                                icon.source: addForm.visible && editingAccountId === "" ? "" : "qrc:/icons/add.svg"
+                                icon.width: 16
+                                icon.height: 16
+                                enabled: addForm.visible || accountManager.count < accountManager.maxAccounts
+                                onClicked: {
+                                    if (addForm.visible && editingAccountId === "") {
+                                        addForm.visible = false
+                                    } else {
+                                        editingAccountId = ""
+                                        newServer.text = ""
+                                        newUsername.text = ""
+                                        newPassword.text = ""
+                                        newDisplayName.text = ""
+                                        newTransport.currentIndex = 1
                                         addForm.visible = true
                                     }
                                 }
+                            }
+                        ]
 
-                                // 删除按钮
-                                ToolButton {
-                                    icon.source: "qrc:/icons/delete.svg"
-                                    icon.width: 18
-                                    icon.height: 18
-                                    flat: true
-                                    onClicked: accountManager.removeAccount(accountId)
+                        // 空状态
+                        Item {
+                            visible: accountManager.count === 0
+                            Layout.fillWidth: true
+                            implicitHeight: 96
+                            ColumnLayout {
+                                anchors.centerIn: parent
+                                spacing: 8
+                                Image {
+                                    source: "qrc:/icons/sec_accounts_gray.svg"
+                                    width: 32; height: 32
+                                    sourceSize: Qt.size(32, 32)
+                                    opacity: 0.5
+                                    Layout.alignment: Qt.AlignHCenter
+                                }
+                                Label {
+                                    text: "No accounts yet. Click “Add Account” to get started."
+                                    font.pixelSize: 13
+                                    color: Theme.textMuted
+                                    Layout.alignment: Qt.AlignHCenter
                                 }
                             }
                         }
-                    }
 
-                    Label {
-                        visible: accountManager.count === 0
-                        text: "No accounts configured. Click \"Add Account\" below."
-                        color: textSecondary
-                        font.pixelSize: 13
-                    }
+                        // 账号列表
+                        Repeater {
+                            model: accountManager
 
-                    // ── 添加账号表单 ────────────────────────────────
-                    ToolButton {
-                        icon.source: "qrc:/icons/add.svg"
-                        icon.width: 20
-                        icon.height: 20
-                        flat: true
-                        onClicked: {
-                            if (addForm.visible) {
-                                addForm.visible = false
-                            } else {
-                                editingAccountId = ""
-                                newServer.text = ""
-                                newUsername.text = ""
-                                newPassword.text = ""
-                                newDisplayName.text = ""
-                                newTransport.currentIndex = 1
-                                addForm.visible = true
+                            Item {
+                                id: accountRow
+                                Layout.fillWidth: true
+                                implicitHeight: 72
+
+                                readonly property bool isLast: index === accountManager.count - 1
+                                readonly property string statusText: {
+                                    if (regState === regStateRegistered) return "Registered"
+                                    if (regState === regStateRegistering) return "Registering…"
+                                    if (regState === regStateFailed) return "Failed"
+                                    return "Offline"
+                                }
+                                readonly property color statusColor: {
+                                    if (regState === regStateRegistered) return Theme.success
+                                    if (regState === regStateRegistering) return Theme.warning
+                                    if (regState === regStateFailed) return Theme.danger
+                                    return Theme.textSecondary
+                                }
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 20
+                                    anchors.rightMargin: 12
+                                    spacing: 14
+
+                                    // 头像首字母 + 状态点
+                                    Item {
+                                        Layout.preferredWidth: 42
+                                        Layout.preferredHeight: 42
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: 21
+                                            color: Theme.accentSoft
+                                            Label {
+                                                anchors.centerIn: parent
+                                                text: (displayName !== "" ? displayName : username).charAt(0).toUpperCase()
+                                                font.pixelSize: 16
+                                                font.bold: true
+                                                color: Theme.accent
+                                            }
+                                        }
+                                        Rectangle {
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            width: 14
+                                            height: 14
+                                            radius: 7
+                                            color: accountRow.statusColor
+                                            border.width: 2
+                                            border.color: Theme.card
+                                            // Windows 上 color 绑定变化不触发立即重绘，用 Behavior 强制刷新
+                                            Behavior on color { ColorAnimation { duration: 0 } }
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 3
+                                        RowLayout {
+                                            spacing: 8
+                                            Label {
+                                                text: displayName !== "" ? displayName : username
+                                                font.pixelSize: 14
+                                                font.weight: Font.DemiBold
+                                                color: Theme.textPrimary
+                                                elide: Text.ElideRight
+                                                Layout.maximumWidth: 220
+                                            }
+                                            StatusPill {
+                                                text: accountRow.statusText
+                                                tint: accountRow.statusColor
+                                            }
+                                        }
+                                        Label {
+                                            // 与顶部状态栏保持同一格式：sip:user@server(tcp)
+                                            text: "sip:" + username + "@" + server + "(" + transport.toLowerCase() + ")"
+                                            font.pixelSize: 12
+                                            color: Theme.textSecondary
+                                            elide: Text.ElideMiddle
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    // 注册开关
+                                    StyledSwitch {
+                                        onColor: Theme.success
+                                        checked: regState === regStateRegistered
+                                                 || regState === regStateRegistering
+                                        onClicked: {
+                                            if (checked) {
+                                                accountManager.reRegister(accountId)
+                                            } else {
+                                                accountManager.unregisterAccount(accountId)
+                                            }
+                                        }
+                                    }
+
+                                    // 编辑
+                                    ToolButton {
+                                        icon.source: "qrc:/icons/edit.svg"
+                                        icon.color: Theme.textSecondary
+                                        icon.width: 18
+                                        icon.height: 18
+                                        flat: true
+                                        onClicked: {
+                                            editingAccountId = accountId
+                                            newServer.text = server
+                                            newUsername.text = username
+                                            newPassword.text = password
+                                            newDisplayName.text = displayName
+                                            newTransport.currentIndex = newTransport.find(transport)
+                                            addForm.visible = true
+                                        }
+                                    }
+
+                                    // 删除
+                                    ToolButton {
+                                        icon.source: "qrc:/icons/delete.svg"
+                                        icon.color: Theme.danger
+                                        icon.width: 18
+                                        icon.height: 18
+                                        flat: true
+                                        onClicked: accountManager.removeAccount(accountId)
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: !accountRow.isLast
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.leftMargin: 76
+                                    height: 1
+                                    color: Theme.divider
+                                }
                             }
                         }
+
+                        Item { Layout.preferredHeight: 8; visible: accountManager.count > 0 }
                     }
 
-                    ColumnLayout {
+                    // 新增 / 编辑账号表单
+                    SettingsCard {
                         id: addForm
                         visible: false
-                        spacing: 12
-                        Layout.fillWidth: true
+                        title: editingAccountId !== "" ? "Edit Account" : "New Account"
+                        subtitle: editingAccountId !== "" ? "Changes take effect after re-registration."
+                                                          : "The account registers automatically once added."
 
                         GridLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 20
+                            Layout.rightMargin: 20
+                            Layout.topMargin: 8
                             columns: 2
                             columnSpacing: 16
-                            rowSpacing: 12
-                            Layout.fillWidth: true
+                            rowSpacing: 14
 
-                            Label { text: "Registration Address:"; color: textPrimary; font.pixelSize: 13 }
-                            TextField {
-                                id: newServer
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                placeholderText: "sip.example.com:5060"
-                                maximumLength: 32
+                                Layout.columnSpan: 2
+                                spacing: 6
+                                Label { text: "Registration address"; font.pixelSize: 12; color: Theme.textSecondary }
+                                SettingsField {
+                                    id: newServer
+                                    Layout.fillWidth: true
+                                    hint: "sip.example.com:5060"
+                                    maximumLength: 32
+                                }
                             }
 
-                            Label { text: "Username:"; color: textPrimary; font.pixelSize: 13 }
-                            TextField {
-                                id: newUsername
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                placeholderText: "username"
-                                maximumLength: 18
+                                spacing: 6
+                                Label { text: "Username"; font.pixelSize: 12; color: Theme.textSecondary }
+                                SettingsField {
+                                    id: newUsername
+                                    Layout.fillWidth: true
+                                    hint: "username"
+                                    maximumLength: 18
+                                }
                             }
 
-                            Label { text: "Password:"; color: textPrimary; font.pixelSize: 13 }
-                            TextField {
-                                id: newPassword
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                placeholderText: "password"
-                                echoMode: TextInput.Password
+                                spacing: 6
+                                Label { text: "Password"; font.pixelSize: 12; color: Theme.textSecondary }
+                                SettingsField {
+                                    id: newPassword
+                                    Layout.fillWidth: true
+                                    hint: "password"
+                                    echoMode: TextInput.Password
+                                }
                             }
 
-                            Label { text: "Display Name (optional):"; color: textPrimary; font.pixelSize: 13 }
-                            TextField {
-                                id: newDisplayName
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                placeholderText: "display name"
-                                maximumLength: 18
+                                spacing: 6
+                                Label { text: "Display name (optional)"; font.pixelSize: 12; color: Theme.textSecondary }
+                                SettingsField {
+                                    id: newDisplayName
+                                    Layout.fillWidth: true
+                                    hint: "display name"
+                                    maximumLength: 18
+                                }
                             }
 
-                            Label { text: "Transport:"; color: textPrimary; font.pixelSize: 13 }
-                            ComboBox {
-                                id: newTransport
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                model: ["TCP", "UDP", "TLS"]
-                                currentIndex: 0
+                                spacing: 6
+                                Label { text: "Transport"; font.pixelSize: 12; color: Theme.textSecondary }
+                                ComboBox {
+                                    id: newTransport
+                                    Layout.fillWidth: true
+                                    implicitHeight: 36
+                                    font.pixelSize: 13
+                                    model: ["TCP", "UDP", "TLS"]
+                                    currentIndex: 0
+                                }
                             }
                         }
 
                         RowLayout {
-                            Layout.alignment: Qt.AlignRight
+                            Layout.fillWidth: true
+                            Layout.margins: 20
+                            Layout.topMargin: 16
                             spacing: 10
+
+                            Item { Layout.fillWidth: true }
 
                             Button {
                                 text: "Cancel"
                                 flat: true
+                                font.pixelSize: 13
+                                Material.foreground: Theme.textSecondary
                                 onClicked: addForm.visible = false
                             }
-                            Button {
-                                text: editingAccountId !== "" ? "Save Changes" : "Add & Register"
-                                Material.background: successColor
-                                Material.foreground: "white"
+                            PrimaryButton {
+                                // 单个 & 会被 Button 当作快捷键前缀吞掉，需写成 && 才显示字面的 &
+                                text: editingAccountId !== "" ? "Save Changes" : "Add && Register"
+                                bgColor: Theme.success
                                 enabled: newServer.text !== "" && newUsername.text !== ""
                                          && newPassword.text !== ""
                                          && (editingAccountId !== "" || accountManager.count < accountManager.maxAccounts)
@@ -408,224 +822,174 @@ Item {
                             }
                         }
                     }
-
-                    Item { Layout.preferredHeight: 20 }
                 }
             }
 
             // ════════════════════════════════════════════════════════
-            // Tab 1: Audio（参考 Linphone Audio parameters 两栏表单布局）
+            // 1: Audio
             // ════════════════════════════════════════════════════════
             Flickable {
-                contentHeight: audioContent.height + 32
+                contentHeight: audioPage.implicitHeight + 64
                 clip: true
+                ScrollBar.vertical: ScrollBar {}
 
                 ColumnLayout {
-                    id: audioContent
+                    id: audioPage
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 16
-                    spacing: 18
+                    anchors.margins: 32
+                    spacing: 20
 
-                    Label {
-                        text: "Audio parameters"
-                        font.pixelSize: 16
-                        font.bold: true
-                        color: primaryColor
+                    PageHeader {
+                        title: "Audio"
+                        description: "Choose playback and capture devices, and set your ring tone."
                     }
 
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 2
-                        color: primaryColor
-                    }
+                    SettingsCard {
+                        title: "Output"
 
-                    readonly property int labelWidth: 150
-                    readonly property int controlWidth: 500
-
-                    // ── Playback device ──
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        Label {
-                            text: "Playback device"
-                            color: textPrimary
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: audioContent.labelWidth
+                        SettingsRow {
+                            title: "Playback device"
+                            SettingsCombo {
+                                model: audioDeviceManager.playbackDevices
+                                currentIndex: audioDeviceManager.playbackDeviceComboIndex
+                                onActivated: audioDeviceManager.setPlaybackDevice(index)
+                            }
                         }
-                        ComboBox {
-                            Layout.preferredWidth: audioContent.controlWidth
-                            implicitHeight: 34
-                            model: audioDeviceManager.playbackDevices
-                            currentIndex: audioDeviceManager.playbackDeviceComboIndex
-                            onActivated: audioDeviceManager.setPlaybackDevice(index)
-                        }
-                    }
-
-                    // ── Playback gain ──
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        Label {
-                            text: "Playback gain"
-                            color: textPrimary
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: audioContent.labelWidth
-                        }
-                        Slider {
-                            Layout.preferredWidth: audioContent.controlWidth
-                            implicitHeight: 20
-                            from: 0; to: 100; value: 80
-                        }
-                    }
-
-                    // ── Capture device ──
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        Label {
-                            text: "Capture device"
-                            color: textPrimary
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: audioContent.labelWidth
-                        }
-                        ComboBox {
-                            Layout.preferredWidth: audioContent.controlWidth
-                            implicitHeight: 34
-                            model: audioDeviceManager.captureDevices
-                            currentIndex: audioDeviceManager.captureDeviceComboIndex
-                            onActivated: audioDeviceManager.setCaptureDevice(index)
-                        }
-                    }
-
-                    // ─ Capture gain ──
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        Label {
-                            text: "Capture gain"
-                            color: textPrimary
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: audioContent.labelWidth
-                        }
-                        Slider {
-                            Layout.preferredWidth: audioContent.controlWidth
-                            implicitHeight: 20
-                            from: 0; to: 100; value: 80
-                        }
-                    }
-
-                    // ─ Capture level ──
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        Label {
-                            text: "Capture level"
-                            color: textPrimary
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: audioContent.labelWidth
-                        }
-                        Rectangle {
-                            Layout.preferredWidth: audioContent.controlWidth
-                            Layout.preferredHeight: 14
-                            radius: 7
-                            color: "#E0E0E0"
-
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                width: parent.width * (audioDeviceManager.captureLevel / 100)
-                                radius: 7
-                                color: audioDeviceManager.captureLevel > 80 ? errorColor :
-                                       audioDeviceManager.captureLevel > 50 ? warningColor : successColor
-                                Behavior on width { NumberAnimation { duration: 100 } }
+                        SettingsRow {
+                            title: "Playback gain"
+                            last: true
+                            Slider {
+                                Layout.preferredWidth: 260
+                                from: 0; to: 100; value: 80
                             }
                         }
                     }
 
-                    // ── Ringer device ──
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        Label {
-                            text: "Ringer device"
-                            color: textPrimary
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: audioContent.labelWidth
+                    SettingsCard {
+                        title: "Input"
+
+                        SettingsRow {
+                            title: "Capture device"
+                            SettingsCombo {
+                                model: audioDeviceManager.captureDevices
+                                currentIndex: audioDeviceManager.captureDeviceComboIndex
+                                onActivated: audioDeviceManager.setCaptureDevice(index)
+                            }
                         }
-                        ComboBox {
-                            Layout.preferredWidth: audioContent.controlWidth
-                            implicitHeight: 34
-                            model: audioDeviceManager.playbackDevices
-                            currentIndex: audioDeviceManager.ringerDeviceComboIndex
-                            onActivated: audioDeviceManager.setRingerDevice(index)
+                        SettingsRow {
+                            title: "Capture gain"
+                            Slider {
+                                Layout.preferredWidth: 260
+                                from: 0; to: 100; value: 80
+                            }
+                        }
+                        SettingsRow {
+                            title: "Input level"
+                            description: "Live microphone level"
+                            // 分段式电平表
+                            Row {
+                                spacing: 3
+                                Repeater {
+                                    model: 20
+                                    Rectangle {
+                                        readonly property bool lit: audioDeviceManager.captureLevel >= (index + 1) * 5
+                                        width: 10
+                                        height: 16
+                                        radius: 2
+                                        color: !lit ? Theme.divider
+                                             : index >= 16 ? Theme.danger
+                                             : index >= 10 ? Theme.warning
+                                             : Theme.success
+                                        Behavior on color { ColorAnimation { duration: 80 } }
+                                    }
+                                }
+                            }
+                        }
+                        SettingsRow {
+                            title: "Echo cancellation"
+                            description: "Reduce echo from the far end"
+                            last: true
+                            Button {
+                                text: "Calibrate"
+                                flat: true
+                                font.pixelSize: 13
+                                Material.foreground: Theme.accent
+                                onClicked: console.log("Start echo calibration")
+                            }
+                            StyledSwitch {
+                                checked: audioDeviceManager.echoCancellation
+                                onToggled: audioDeviceManager.setEchoCancellation(checked)
+                            }
                         }
                     }
 
-                    // ─ Ring（文件路径 + 浏览 + 圆形播放按钮） ──
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        Label {
-                            text: "Ring"
-                            color: textPrimary
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: audioContent.labelWidth
-                        }
-                        TextField {
-                            Layout.preferredWidth: audioContent.controlWidth - 40
-                            implicitHeight: 34
-                            readOnly: true
-                            text: appConfig.ringToneFile
-                        }
-                        ToolButton {
-                            implicitWidth: 34
-                            implicitHeight: 34
-                            flat: true
-                            text: "\uD83D\uDCC1"
-                            font.pixelSize: 14
-                            onClicked: ringToneFileDialog.open()
-                        }
-                        Rectangle {
-                            implicitWidth: 38
-                            implicitHeight: 38
-                            radius: 19
-                            color: ringTonePlayBtn.isPlaying ? "#78909C" : "#90A4AE"
+                    SettingsCard {
+                        title: "Ringing"
 
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (ringTonePlayBtn.isPlaying) {
-                                        audioDeviceManager.stopRingTonePreview()
-                                        ringTonePlayBtn.isPlaying = false
-                                    } else {
-                                        var source = resolveRingToneSource(appConfig.ringToneFile)
-                                        if (audioDeviceManager.previewRingTone(source)) {
-                                            ringTonePlayBtn.isPlaying = true
+                        SettingsRow {
+                            title: "Ringer device"
+                            SettingsCombo {
+                                model: audioDeviceManager.playbackDevices
+                                currentIndex: audioDeviceManager.ringerDeviceComboIndex
+                                onActivated: audioDeviceManager.setRingerDevice(index)
+                            }
+                        }
+                        SettingsRow {
+                            title: "Ring tone"
+                            last: true
+
+                            SettingsField {
+                                Layout.preferredWidth: 220
+                                readOnly: true
+                                text: appConfig.ringToneFile
+                                font.pixelSize: 12
+                            }
+                            ToolButton {
+                                implicitWidth: 36
+                                implicitHeight: 36
+                                flat: true
+                                icon.source: "qrc:/icons/folder.svg"
+                                icon.color: Theme.textSecondary
+                                icon.width: 18
+                                icon.height: 18
+                                onClicked: ringToneFileDialog.open()
+                            }
+                            // 试听按钮
+                            Rectangle {
+                                id: ringTonePlayBtn
+                                property bool isPlaying: false
+                                implicitWidth: 36
+                                implicitHeight: 36
+                                radius: 18
+                                color: isPlaying ? Theme.accentPressed : Theme.accent
+
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: 14
+                                    height: 14
+                                    sourceSize: Qt.size(14, 14)
+                                    source: ringTonePlayBtn.isPlaying ? "qrc:/icons/pause.svg"
+                                                                      : "qrc:/icons/play.svg"
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (ringTonePlayBtn.isPlaying) {
+                                            audioDeviceManager.stopRingTonePreview()
+                                            ringTonePlayBtn.isPlaying = false
+                                        } else {
+                                            var source = resolveRingToneSource(appConfig.ringToneFile)
+                                            if (audioDeviceManager.previewRingTone(source)) {
+                                                ringTonePlayBtn.isPlaying = true
+                                            }
                                         }
                                     }
                                 }
                             }
-
-                            Label {
-                                anchors.centerIn: parent
-                                text: ringTonePlayBtn.isPlaying ? "\u23F8" : "\u25B6"
-                                font.pixelSize: 16
-                                color: "white"
-                                x: text === "\u25B6" ? 2 : 0
-                            }
                         }
-                        Item { id: ringTonePlayBtn; property bool isPlaying: false }
                     }
 
                     FileDialog {
@@ -640,558 +1004,259 @@ Item {
                             appConfig.ringToneFile = filePath
                         }
                     }
-
-                    // ── Enable echo cancellation + Calibration ──
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        Label {
-                            text: "Enable echo cancellation"
-                            color: textPrimary
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: audioContent.labelWidth
-                        }
-                        Switch {
-                            checked: audioDeviceManager.echoCancellation
-                            onToggled: audioDeviceManager.setEchoCancellation(checked)
-                        }
-                        Button {
-                            text: "Calibration"
-                            font.pixelSize: 13
-                            font.bold: true
-                            implicitHeight: 36
-                            implicitWidth: 110
-                            Material.background: primaryColor
-                            Material.foreground: "white"
-                            onClicked: console.log("Start echo calibration")
-                        }
-                    }
-
-                    Item { Layout.preferredHeight: 20 }
-                }
-            }
-
-            // ═══════════════════════════════════════════════════════
-            // Tab 2: Video
-            // ════════════════════════════════════════════════════════
-            Flickable {
-                contentHeight: videoContent.height + 32
-                clip: true
-
-                ColumnLayout {
-                    id: videoContent
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 16
-                    spacing: 18
-
-                    Label {
-                        text: "Video Settings"
-                        font.pixelSize: 16
-                        font.bold: true
-                        color: primaryColor
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 2
-                        color: primaryColor
-                    }
-
-                    readonly property int labelWidth: 150
-                    readonly property int controlWidth: 500
-
-                    Label {
-                        text: "Camera"
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: primaryColor
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        Label {
-                            text: "Device:"
-                            color: textPrimary
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: videoContent.labelWidth
-                        }
-                        ComboBox {
-                            Layout.preferredWidth: videoContent.controlWidth
-                            implicitHeight: 34
-                            model: videoDeviceManager.cameraDevices
-                            currentIndex: videoDeviceManager.currentCameraDevice
-                            onActivated: videoDeviceManager.setCameraDevice(index)
-                        }
-                    }
-
-                    Item { Layout.preferredHeight: 20 }
                 }
             }
 
             // ════════════════════════════════════════════════════════
-            // Tab 3: Network
+            // 2: Video
             // ════════════════════════════════════════════════════════
             Flickable {
-                contentHeight: networkContent.height + 32
+                contentHeight: videoPage.implicitHeight + 64
                 clip: true
+                ScrollBar.vertical: ScrollBar {}
 
                 ColumnLayout {
-                    id: networkContent
+                    id: videoPage
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 16
-                    spacing: 18
+                    anchors.margins: 32
+                    spacing: 20
 
-                    Label {
-                        text: "Network Settings"
-                        font.pixelSize: 16
-                        font.bold: true
-                        color: primaryColor
+                    PageHeader {
+                        title: "Video"
+                        description: "Camera used for video calls."
                     }
 
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 2
-                        color: primaryColor
-                    }
-
-                    readonly property int labelWidth: 150
-                    readonly property int controlWidth: 500
-
-                    // ── Section: DTMF ──────────────────────────────
-                    Label {
-                        text: "DTMF"
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: primaryColor
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Send method:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
-                        Item { Layout.fillWidth: true }
-                        Button {
-                            id: btnSipInfo
-                            text: "SIP INFO"
-                            checkable: true
-                            checked: appConfig.dtmfMethod === "SIP_INFO"
-                            Material.background: checked ? primaryColor : "transparent"
-                            flat: !checked
-                            onClicked: appConfig.dtmfMethod = "SIP_INFO"
-
-                            contentItem: Label {
-                                text: parent.text
-                                font.pixelSize: 13
-                                color: parent.checked ? "white" : textPrimary
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
-                        }
-                        Button {
-                            id: btnRfc2833
-                            text: "RFC 2833"
-                            checkable: true
-                            checked: appConfig.dtmfMethod === "RFC2833"
-                            Material.background: checked ? primaryColor : "transparent"
-                            flat: !checked
-                            onClicked: appConfig.dtmfMethod = "RFC2833"
-
-                            contentItem: Label {
-                                text: parent.text
-                                font.pixelSize: 13
-                                color: parent.checked ? "white" : textPrimary
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
+                    SettingsCard {
+                        title: "Camera"
+                        SettingsRow {
+                            title: "Device"
+                            last: true
+                            SettingsCombo {
+                                model: videoDeviceManager.cameraDevices
+                                currentIndex: videoDeviceManager.currentCameraDevice
+                                onActivated: videoDeviceManager.setCameraDevice(index)
                             }
                         }
                     }
-
-                    // ── Section: Encryption ───────────────────────
-                    Label {
-                        text: "Media Encryption"
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: primaryColor
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Encryption:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
-                        ComboBox {
-                            implicitHeight: 34
-                            model: ["None", "SRTP", "ZRTP", "DTLS"]
-                            currentIndex: model.indexOf(appConfig.mediaEncryption)
-                            onCurrentTextChanged: appConfig.mediaEncryption = currentText
-                            Layout.preferredWidth: 150
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Encryption is mandatory"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
-                        Switch {
-                            checked: appConfig.encryptionMandatory
-                            onToggled: appConfig.encryptionMandatory = checked
-                        }
-                    }
-
-                    // ── Section: IPv6 ──────────────────────────────
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Allow IPv6"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
-                        Switch {
-                            checked: appConfig.allowIPv6
-                            onToggled: appConfig.allowIPv6 = checked
-                        }
-                    }
-
-                    // ── Section: Bandwidth Control ─────────────────
-                    Label {
-                        text: "Bandwidth Control"
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: primaryColor
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Download limit (Kbit/s):"; color: textPrimary; Layout.preferredWidth: 180; font.pixelSize: 13 }
-                        SpinBox {
-                            implicitHeight: 34
-                            from: 0; to: 10000; stepSize: 64
-                            value: appConfig.downloadBandwidth
-                            onValueModified: appConfig.downloadBandwidth = value
-                            editable: true
-                        }
-                        Label { text: "0 = unlimited"; color: textSecondary; font.pixelSize: 11 }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Upload limit (Kbit/s):"; color: textPrimary; Layout.preferredWidth: 180; font.pixelSize: 13 }
-                        SpinBox {
-                            implicitHeight: 34
-                            from: 0; to: 10000; stepSize: 64
-                            value: appConfig.uploadBandwidth
-                            onValueModified: appConfig.uploadBandwidth = value
-                            editable: true
-                        }
-                        Label { text: "0 = unlimited"; color: textSecondary; font.pixelSize: 11 }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Enable adaptive rate control"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
-                        Switch {
-                            checked: appConfig.adaptiveRateControl
-                            onToggled: appConfig.adaptiveRateControl = checked
-                        }
-                    }
-
-                    // ── Section: Presence ──────────────────────────
-                    Label {
-                        text: "Presence"
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: primaryColor
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "RLS URI:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
-                        TextField {
-                            Layout.fillWidth: true
-                            implicitHeight: 34
-                            text: appConfig.presenceRlsUri
-                            placeholderText: "sips:rls@sip.example.com"
-                            onTextChanged: appConfig.presenceRlsUri = text
-                        }
-                    }
-
-                    // ── Section: Network protocol and Ports ────────
-                    Label {
-                        text: "Network Protocol and Ports"
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: primaryColor
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "SIP/UDP port:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
-                        Switch {
-                            id: sipUdpSwitch
-                            checked: appConfig.sipUdpPort > 0
-                            onToggled: {
-                                if (checked) {
-                                    appConfig.sipUdpPort = 5060;
-                                } else {
-                                    appConfig.sipUdpPort = 0;
-                                }
-                            }
-                        }
-                        TextField {
-                            id: sipUdpPortField
-                            visible: sipUdpSwitch.checked
-                            implicitHeight: 34
-                            text: appConfig.sipUdpPort > 0 ? String(appConfig.sipUdpPort) : "5060"
-                            placeholderText: "5060"
-                            Layout.preferredWidth: 120
-                            validator: IntValidator { bottom: 1024; top: 65535 }
-                            
-                            Connections {
-                                target: appConfig
-                                function onSipUdpPortChanged() {
-                                    if (!sipUdpPortField.activeFocus) {
-                                        sipUdpPortField.text = appConfig.sipUdpPort > 0 ? String(appConfig.sipUdpPort) : "5060";
-                                    }
-                                }
-                            }
-                            
-                            onAccepted: {
-                                var port = parseInt(text);
-                                if (port >= 1024 && port <= 65535) {
-                                    appConfig.sipUdpPort = port;
-                                }
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "SIP/TCP port:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
-                        Switch {
-                            id: sipTcpSwitch
-                            checked: appConfig.sipTcpPort > 0
-                            onToggled: {
-                                if (checked) {
-                                    appConfig.sipTcpPort = 5060;
-                                } else {
-                                    appConfig.sipTcpPort = 0;
-                                }
-                            }
-                        }
-                        TextField {
-                            id: sipTcpPortField
-                            visible: sipTcpSwitch.checked
-                            implicitHeight: 34
-                            text: appConfig.sipTcpPort > 0 ? String(appConfig.sipTcpPort) : "5060"
-                            placeholderText: "5060"
-                            Layout.preferredWidth: 120
-                            validator: IntValidator { bottom: 1024; top: 65535 }
-                            
-                            Connections {
-                                target: appConfig
-                                function onSipTcpPortChanged() {
-                                    if (!sipTcpPortField.activeFocus) {
-                                        sipTcpPortField.text = appConfig.sipTcpPort > 0 ? String(appConfig.sipTcpPort) : "5060";
-                                    }
-                                }
-                            }
-                            
-                            onAccepted: {
-                                var port = parseInt(text);
-                                if (port >= 1024 && port <= 65535) {
-                                    appConfig.sipTcpPort = port;
-                                }
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Audio RTP port:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
-                        Switch {
-                            id: audioRtpSwitch
-                            checked: appConfig.audioRtpPort > 0
-                            onToggled: {
-                                if (checked) {
-                                    appConfig.audioRtpPort = 7078;
-                                } else {
-                                    appConfig.audioRtpPort = 0;
-                                }
-                            }
-                        }
-                        TextField {
-                            id: audioRtpPortField
-                            visible: audioRtpSwitch.checked
-                            implicitHeight: 34
-                            text: appConfig.audioRtpPort > 0 ? String(appConfig.audioRtpPort) : "7078"
-                            placeholderText: "7078"
-                            Layout.preferredWidth: 120
-                            validator: IntValidator { bottom: 1024; top: 65535 }
-                            
-                            Connections {
-                                target: appConfig
-                                function onAudioRtpPortChanged() {
-                                    if (!audioRtpPortField.activeFocus) {
-                                        audioRtpPortField.text = appConfig.audioRtpPort > 0 ? String(appConfig.audioRtpPort) : "7078";
-                                    }
-                                }
-                            }
-                            
-                            onAccepted: {
-                                var port = parseInt(text);
-                                if (port >= 1024 && port <= 65535) {
-                                    appConfig.audioRtpPort = port;
-                                }
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Video RTP port:"; color: textPrimary; Layout.preferredWidth: 140; font.pixelSize: 13 }
-                        Switch {
-                            id: videoRtpSwitch
-                            checked: appConfig.videoRtpPort > 0
-                            onToggled: {
-                                if (checked) {
-                                    appConfig.videoRtpPort = 9078;
-                                } else {
-                                    appConfig.videoRtpPort = 0;
-                                }
-                            }
-                        }
-                        TextField {
-                            id: videoRtpPortField
-                            visible: videoRtpSwitch.checked
-                            implicitHeight: 34
-                            text: appConfig.videoRtpPort > 0 ? String(appConfig.videoRtpPort) : "9078"
-                            placeholderText: "9078"
-                            Layout.preferredWidth: 120
-                            validator: IntValidator { bottom: 1024; top: 65535 }
-                            
-                            Connections {
-                                target: appConfig
-                                function onVideoRtpPortChanged() {
-                                    if (!videoRtpPortField.activeFocus) {
-                                        videoRtpPortField.text = appConfig.videoRtpPort > 0 ? String(appConfig.videoRtpPort) : "9078";
-                                    }
-                                }
-                            }
-                            
-                            onAccepted: {
-                                var port = parseInt(text);
-                                if (port >= 1024 && port <= 65535) {
-                                    appConfig.videoRtpPort = port;
-                                }
-                            }
-                        }
-                    }
-
-                    // ── Section: Codecs ────────────────────────────
-                    Label {
-                        text: "Codecs"
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: primaryColor
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "G.729 (Audio)"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
-                        Switch {
-                            checked: appConfig.enableG729
-                            onToggled: appConfig.enableG729 = checked
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "H.264 (Video)"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
-                        Switch {
-                            checked: appConfig.enableH264
-                            onToggled: appConfig.enableH264 = checked
-                        }
-                    }
-
-                    Item { Layout.preferredHeight: 20 }
                 }
             }
 
-            // ═══════════════════════════════════════════════════════
-            // Tab 4: General
+            // ════════════════════════════════════════════════════════
+            // 3: Network
             // ════════════════════════════════════════════════════════
             Flickable {
-                contentHeight: generalContent.height + 32
+                contentHeight: networkPage.implicitHeight + 64
                 clip: true
+                ScrollBar.vertical: ScrollBar {}
 
                 ColumnLayout {
-                    id: generalContent
+                    id: networkPage
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 16
-                    spacing: 18
+                    anchors.margins: 32
+                    spacing: 20
 
-                    Label {
-                        text: "General Settings"
-                        font.pixelSize: 16
-                        font.bold: true
-                        color: primaryColor
+                    PageHeader {
+                        title: "Network"
+                        description: "Signalling, media encryption, bandwidth, ports and codecs."
                     }
 
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 2
-                        color: primaryColor
-                    }
-
-                    Label {
-                        text: "Auto Answer"
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: primaryColor
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "Enable Auto Answer"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
-                        Switch {
-                            checked: appConfig.autoAnswerEnabled
-                            onToggled: appConfig.autoAnswerEnabled = checked
+                    SettingsCard {
+                        title: "DTMF"
+                        SettingsRow {
+                            title: "Send method"
+                            description: "RFC 2833 sends tones in-band over RTP; SIP INFO uses signalling"
+                            last: true
+                            SegmentedControl {
+                                options: [
+                                    { label: "RFC 2833", value: "RFC2833" },
+                                    { label: "SIP INFO", value: "SIP_INFO" }
+                                ]
+                                value: appConfig.dtmfMethod
+                                onSelected: function(option) { appConfig.dtmfMethod = option }
+                            }
                         }
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        enabled: appConfig.autoAnswerEnabled
-                        Label { text: "Delay (seconds):"; color: textPrimary; Layout.fillWidth: true; font.pixelSize: 13 }
-                        SpinBox {
-                            implicitHeight: 34
-                            from: 1; to: 30
-                            value: appConfig.autoAnswerDelay
-                            onValueModified: appConfig.autoAnswerDelay = value
+                    SettingsCard {
+                        title: "Media Encryption"
+                        SettingsRow {
+                            title: "Encryption"
+                            SettingsCombo {
+                                Layout.preferredWidth: 160
+                                model: ["None", "SRTP", "ZRTP", "DTLS"]
+                                currentIndex: model.indexOf(appConfig.mediaEncryption)
+                                onCurrentTextChanged: appConfig.mediaEncryption = currentText
+                            }
+                        }
+                        SettingsRow {
+                            title: "Encryption is mandatory"
+                            description: "Reject calls that cannot be encrypted"
+                            StyledSwitch {
+                                checked: appConfig.encryptionMandatory
+                                onToggled: appConfig.encryptionMandatory = checked
+                            }
+                        }
+                        SettingsRow {
+                            title: "Allow IPv6"
+                            last: true
+                            StyledSwitch {
+                                checked: appConfig.allowIPv6
+                                onToggled: appConfig.allowIPv6 = checked
+                            }
                         }
                     }
 
-                    // ── Save Button ─────────────────────────────────
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 2
-                        color: primaryColor
+                    SettingsCard {
+                        title: "Bandwidth"
+                        subtitle: "0 = unlimited"
+                        SettingsRow {
+                            title: "Download limit"
+                            Label { text: "Kbit/s"; font.pixelSize: 12; color: Theme.textMuted }
+                            SpinBox {
+                                implicitHeight: 36
+                                from: 0; to: 10000; stepSize: 64
+                                value: appConfig.downloadBandwidth
+                                onValueModified: appConfig.downloadBandwidth = value
+                                editable: true
+                            }
+                        }
+                        SettingsRow {
+                            title: "Upload limit"
+                            Label { text: "Kbit/s"; font.pixelSize: 12; color: Theme.textMuted }
+                            SpinBox {
+                                implicitHeight: 36
+                                from: 0; to: 10000; stepSize: 64
+                                value: appConfig.uploadBandwidth
+                                onValueModified: appConfig.uploadBandwidth = value
+                                editable: true
+                            }
+                        }
+                        SettingsRow {
+                            title: "Adaptive rate control"
+                            description: "Adjust bitrate automatically based on network quality"
+                            last: true
+                            StyledSwitch {
+                                checked: appConfig.adaptiveRateControl
+                                onToggled: appConfig.adaptiveRateControl = checked
+                            }
+                        }
                     }
 
-                    Button {
-                        text: "Save Settings"
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: 180
-                        Layout.preferredHeight: 44
-                        Material.background: primaryColor
-                        Material.foreground: "white"
-                        font.pixelSize: 14
-                        font.bold: true
-                        onClicked: appConfig.save()
+                    SettingsCard {
+                        title: "Presence"
+                        SettingsRow {
+                            title: "RLS URI"
+                            last: true
+                            SettingsField {
+                                Layout.preferredWidth: 300
+                                text: appConfig.presenceRlsUri
+                                hint: "sips:rls@sip.example.com"
+                                onTextChanged: appConfig.presenceRlsUri = text
+                            }
+                        }
                     }
 
-                    Item { Layout.preferredHeight: 20 }
+                    SettingsCard {
+                        title: "Ports"
+                        subtitle: "Turn a port off to let the system pick one automatically"
+
+                        PortRow {
+                            title: "SIP / UDP"
+                            defaultPort: 5060
+                            port: appConfig.sipUdpPort
+                            onCommit: function(value) { appConfig.sipUdpPort = value }
+                        }
+                        PortRow {
+                            title: "SIP / TCP"
+                            defaultPort: 5060
+                            port: appConfig.sipTcpPort
+                            onCommit: function(value) { appConfig.sipTcpPort = value }
+                        }
+                        PortRow {
+                            title: "Audio RTP"
+                            defaultPort: 7078
+                            port: appConfig.audioRtpPort
+                            onCommit: function(value) { appConfig.audioRtpPort = value }
+                        }
+                        PortRow {
+                            title: "Video RTP"
+                            defaultPort: 9078
+                            port: appConfig.videoRtpPort
+                            last: true
+                            onCommit: function(value) { appConfig.videoRtpPort = value }
+                        }
+                    }
+
+                    SettingsCard {
+                        title: "Codecs"
+                        SettingsRow {
+                            title: "G.729"
+                            description: "Audio · 8 kbps, low bandwidth"
+                            StyledSwitch {
+                                checked: appConfig.enableG729
+                                onToggled: appConfig.enableG729 = checked
+                            }
+                        }
+                        SettingsRow {
+                            title: "H.264"
+                            description: "Video"
+                            last: true
+                            StyledSwitch {
+                                checked: appConfig.enableH264
+                                onToggled: appConfig.enableH264 = checked
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ════════════════════════════════════════════════════════
+            // 4: General
+            // ════════════════════════════════════════════════════════
+            Flickable {
+                contentHeight: generalPage.implicitHeight + 64
+                clip: true
+                ScrollBar.vertical: ScrollBar {}
+
+                ColumnLayout {
+                    id: generalPage
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 32
+                    spacing: 20
+
+                    PageHeader {
+                        title: "General"
+                        description: "Call handling preferences."
+                    }
+
+                    SettingsCard {
+                        title: "Auto Answer"
+                        SettingsRow {
+                            title: "Answer incoming calls automatically"
+                            StyledSwitch {
+                                checked: appConfig.autoAnswerEnabled
+                                onToggled: appConfig.autoAnswerEnabled = checked
+                            }
+                        }
+                        SettingsRow {
+                            title: "Delay"
+                            description: "Seconds to ring before answering"
+                            enabled: appConfig.autoAnswerEnabled
+                            last: true
+                            SpinBox {
+                                implicitHeight: 36
+                                from: 1; to: 30
+                                value: appConfig.autoAnswerDelay
+                                onValueModified: appConfig.autoAnswerDelay = value
+                            }
+                        }
+                    }
                 }
             }
         }

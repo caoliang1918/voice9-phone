@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import Voice9Phone
 
 /**
  * 数字键盘组件
@@ -21,8 +22,8 @@ Item {
     GridLayout {
         id: grid
         columns: 3
-        rowSpacing: 10
-        columnSpacing: 10
+        rowSpacing: 12
+        columnSpacing: 12
 
         NumpadButton { text: "1"; subText: "";   onClicked: numberPad.digitPressed("1") }
         NumpadButton { text: "2"; subText: "ABC"; onClicked: numberPad.digitPressed("2") }
@@ -42,6 +43,7 @@ Item {
     }
 
     component NumpadButton: RoundButton {
+        id: btn
         property string subText: ""
 
         Layout.preferredWidth: numberPad.buttonSize
@@ -53,28 +55,32 @@ Item {
         contentItem: ColumnLayout {
             spacing: 0
             Label {
-                text: parent.parent.text
+                text: btn.text
                 font.pixelSize: 24
-                font.bold: true
+                font.weight: Font.Medium
                 horizontalAlignment: Text.AlignHCenter
                 Layout.alignment: Qt.AlignHCenter
-                color: "#2C3E50"
+                color: Theme.textPrimary
             }
             Label {
-                text: subText
+                text: btn.subText
                 font.pixelSize: 9
+                font.letterSpacing: 1
                 horizontalAlignment: Text.AlignHCenter
                 Layout.alignment: Qt.AlignHCenter
-                color: "#78848D"
-                visible: subText !== ""
+                color: Theme.textMuted
+                visible: btn.subText !== ""
             }
         }
 
+        // 白底圆钮：细描边，悬停变灰、按下再深一档
         background: Rectangle {
             radius: numberPad.buttonSize / 2
-            color: parent.pressed ? "#E8ECF0" : (parent.hovered ? "#F0F3F5" : "#F5F7FA")
-            border.color: "#DDE2E6"
+            color: btn.pressed ? Theme.divider : (btn.hovered ? Theme.cardHover : Theme.card)
             border.width: 1
+            border.color: Theme.divider
+
+            Behavior on color { ColorAnimation { duration: 100 } }
         }
     }
 }

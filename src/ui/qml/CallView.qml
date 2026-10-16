@@ -75,9 +75,9 @@ Rectangle {
 
     gradient: Gradient {
         orientation: Qt.Vertical
-        GradientStop { position: 0.0; color: "#3A424A" }
-        GradientStop { position: 0.35; color: "#2C3239" }
-        GradientStop { position: 1.0; color: "#202429" }
+        GradientStop { position: 0.0; color: Theme.callGradientTop }
+        GradientStop { position: 0.35; color: Theme.callGradientMid }
+        GradientStop { position: 1.0; color: Theme.callGradientBottom }
     }
 
     ColumnLayout {
@@ -276,7 +276,7 @@ Rectangle {
                             width: parent.width * 0.34
                             height: width
                             radius: width / 2
-                            color: "#A8B1BA"
+                            color: Theme.textSecondary
                         }
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -284,7 +284,7 @@ Rectangle {
                             width: parent.width * 0.6
                             height: parent.height * 0.34
                             radius: width / 2
-                            color: "#A8B1BA"
+                            color: Theme.textSecondary
                         }
                     }
                 }
@@ -321,7 +321,7 @@ Rectangle {
                     text: callView.stateText
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
-                    color: callManager.hasActiveCall && !callManager.isRinging ? "#4CD9A3" : "#F5C97B"
+                    color: callManager.hasActiveCall && !callManager.isRinging ? Theme.success : Theme.warning
                     Layout.alignment: Qt.AlignHCenter
                     visible: text !== "" && text !== "Idle"
                 }
@@ -350,7 +350,7 @@ Rectangle {
                             width: 72
                             height: 72
                             radius: 36
-                            color: "#2ECC71"
+                            color: Theme.success
                             Rectangle {
                                 anchors.fill: parent
                                 radius: parent.radius
@@ -391,7 +391,7 @@ Rectangle {
                             width: 72
                             height: 72
                             radius: 36
-                            color: "#E74C3C"
+                            color: Theme.danger
                             Rectangle {
                                 anchors.fill: parent
                                 radius: parent.radius
@@ -450,7 +450,7 @@ Rectangle {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 28
-                                color: mediaController.audioMuted ? "#E74C3C" : "#3A4A5A"
+                                color: mediaController.audioMuted ? Theme.danger : Theme.callButtonBg
                             }
                             Canvas {
                                 anchors.centerIn: parent
@@ -512,7 +512,7 @@ Rectangle {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 28
-                                color: mediaController.speakerMuted ? "#E74C3C" : "#3A4A5A"
+                                color: mediaController.speakerMuted ? Theme.danger : Theme.callButtonBg
                             }
                             Canvas {
                                 anchors.centerIn: parent
@@ -563,7 +563,7 @@ Rectangle {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 28
-                                color: mediaController.videoMuted ? "#E74C3C" : "#3A4A5A"
+                                color: mediaController.videoMuted ? Theme.danger : Theme.callButtonBg
                             }
                             Canvas {
                                 anchors.centerIn: parent
@@ -612,7 +612,7 @@ Rectangle {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 28
-                                color: mediaController.onHold ? "#A0AEC0" : "#3A4A5A"
+                                color: mediaController.onHold ? Theme.accent : Theme.callButtonBg
                             }
                             Canvas {
                                 id: holdIconCanvas
@@ -660,7 +660,7 @@ Rectangle {
                         Rectangle {
                             anchors.fill: parent
                             radius: 28
-                            color: "#E74C3C"
+                            color: Theme.danger
                         }
                         Image {
                             anchors.centerIn: parent
@@ -703,7 +703,7 @@ Rectangle {
         // Rectangle 不会被子项撑高，需显式指定：内容高度 + 上下内边距
         height: keypadContent.implicitHeight + 28
         radius: 16
-        color: "#F2262C33"
+        color: Theme.callPanelBg
         border.width: 1
         border.color: "#22FFFFFF"
         visible: callView.showKeypad && !callManager.isRinging
@@ -775,7 +775,7 @@ Rectangle {
     Rectangle {
         id: statsOverlay
         anchors.fill: parent
-        color: "#99000000"
+        color: Theme.overlayDim
         visible: callView.showStats && callManager.hasActiveCall
 
         // 点击遮罩关闭面板
@@ -791,7 +791,7 @@ Rectangle {
             // Rectangle 不会被子项撑高，需显式指定：内容高度 + 上下内边距
             height: statsContent.implicitHeight + 28
             radius: 16
-            color: "#F2262C33"
+            color: Theme.callPanelBg
             border.width: 1
             border.color: "#22FFFFFF"
 
@@ -867,6 +867,7 @@ Rectangle {
         title: "Transfer to"
         anchors.centerIn: parent
         modal: true
+        Material.background: Theme.card
         width: 350
         // Dialog 子项用 Layout.fillWidth 时隐式宽度会反过来撑大弹窗导致出界，
         // 显式限定内容区宽度
@@ -884,7 +885,7 @@ Rectangle {
                 anchors.rightMargin: 4
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Close"
-                color: "#2E7BD9"
+                color: Theme.accent
                 font.pixelSize: 13
 
                 MouseArea {
@@ -915,7 +916,7 @@ Rectangle {
                     width: 120
                     height: 40
                     radius: 20
-                    color: transferArea.pressed ? "#219653" : "#2ECC71"
+                    color: transferArea.pressed ? Theme.successPressed : Theme.success
 
                     Label {
                         anchors.centerIn: parent
@@ -943,7 +944,7 @@ Rectangle {
                     width: 120
                     height: 40
                     radius: 20
-                    color: deflectArea.pressed ? "#C0392B" : "#E74C3C"
+                    color: deflectArea.pressed ? Theme.dangerPressed : Theme.danger
 
                     Label {
                         anchors.centerIn: parent

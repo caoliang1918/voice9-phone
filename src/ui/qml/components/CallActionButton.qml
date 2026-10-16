@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import Voice9Phone
 
 // 通话操作按钮组件
 ColumnLayout {
@@ -18,7 +19,7 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         text: iconText
         font.pixelSize: 20
-        Material.background: active ? Material.accent : "#34495E"
+        Material.background: active ? Theme.accent : Theme.callButtonBg
 
         onClicked: parent.clicked()
     }
@@ -26,7 +27,7 @@ ColumnLayout {
     Label {
         text: label
         font.pixelSize: 11
-        color: "#BDC3C7"
+        color: Theme.textSecondary
         Layout.alignment: Qt.AlignHCenter
     }
 }

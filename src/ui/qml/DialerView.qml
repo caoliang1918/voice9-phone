@@ -62,7 +62,7 @@ Item {
 
     ColumnLayout {
         anchors.centerIn: parent
-        spacing: 24
+        spacing: 28
 
         // 号码显示（无框大字体，手机拨号盘风格）
         TextField {
@@ -70,13 +70,14 @@ Item {
             Layout.preferredWidth: 340
             Layout.alignment: Qt.AlignHCenter
             text: ""
+            placeholderText: "Enter number"
             font.pixelSize: text.length > 16 ? 24 : (text.length > 12 ? 28 : 34)
             font.weight: Font.Medium
             font.letterSpacing: 1
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            placeholderTextColor: "#C0C6CC"
-            color: "#2C3E50"
+            placeholderTextColor: Theme.textMuted
+            color: Theme.textPrimary
             selectByMouse: true
             inputMethodHints: Qt.ImhDigitsOnly
 
@@ -94,7 +95,7 @@ Item {
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     height: numberField.activeFocus ? 2 : 1
-                    color: numberField.activeFocus ? "#14B8A6" : "#DDE2E6"
+                    color: numberField.activeFocus ? Theme.accent : Theme.border
 
                     Behavior on color { ColorAnimation { duration: 120 } }
                     Behavior on height { PropertyAnimation { duration: 120 } }
@@ -119,11 +120,13 @@ Item {
 
             // 清除按钮
             RoundButton {
-                text: "\u232B"
-                font.pixelSize: 20
+                icon.source: "qrc:/icons/backspace.svg"
+                icon.color: Theme.textSecondary
+                icon.width: 20
+                icon.height: 20
                 visible: numberField.text.length > 0
-                Material.background: "#F0F3F5"
-                Material.foreground: "#78848D"
+                Material.background: Theme.cardHover
+                Material.elevation: 0
                 onClicked: {
                     if (numberField.text.length > 0) {
                         numberField.text = numberField.text.slice(0, -1)
@@ -136,16 +139,17 @@ Item {
                 Layout.preferredWidth: 72
                 Layout.preferredHeight: 72
 
-                // 阴影效果
+                // 外发光
                 Rectangle {
-                    id: callButtonShadow
                     anchors.centerIn: parent
-                    width: 64
-                    height: 64
-                    radius: 32
-                    color: "#2ECC71"
-                    opacity: 0.25
+                    width: 72
+                    height: 72
+                    radius: 36
+                    color: Theme.success
+                    opacity: callButtonMouse.containsMouse ? 0.28 : 0.16
                     visible: callButtonBg.visible
+
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
                 }
 
                 // 按钮背景
@@ -155,19 +159,21 @@ Item {
                     width: 64
                     height: 64
                     radius: 32
-                    color: callButtonMouse.pressed ? "#27AE60" : (callButtonMouse.containsMouse ? "#3DDC84" : "#2ECC71")
+                    color: callButtonMouse.pressed ? Theme.successPressed : Theme.success
                     visible: numberField.text.length > 0
+                    scale: callButtonMouse.pressed ? 0.94 : 1.0
 
                     Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on scale { NumberAnimation { duration: 100 } }
 
                     // 电话图标
                     Image {
                         anchors.centerIn: parent
-                        width: 32
-                        height: 32
-                        source: "qrc:/icons/icon_call.png"
+                        width: 28
+                        height: 28
+                        sourceSize: Qt.size(28, 28)
+                        source: "qrc:/icons/phone_white.svg"
                         fillMode: Image.PreserveAspectFit
-                        opacity: 0.95
                     }
                 }
 
@@ -201,7 +207,7 @@ Item {
         width: Math.min(errorLabel.implicitWidth + 32, parent.width - 40)
         height: 36
         radius: 18
-        color: "#E74C3C"
+        color: Theme.danger
         visible: dialerView.errorText !== ""
         opacity: visible ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 250 } }

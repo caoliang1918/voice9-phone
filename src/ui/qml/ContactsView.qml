@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import Voice9Phone
 
 Item {
     id: contactsView
@@ -20,33 +21,52 @@ Item {
                 text: "Contacts"
                 font.pixelSize: 22
                 font.bold: true
-                color: "#2C3E50"
+                color: Theme.textPrimary
             }
 
             Item { Layout.fillWidth: true }
 
-            // 搜索框
+            // 搜索框（左侧放大镜图标）
             TextField {
                 id: searchField
-                Layout.preferredWidth: 220
+                Layout.preferredWidth: 240
                 placeholderText: "Search contacts..."
+                placeholderTextColor: Theme.textMuted
+                color: Theme.textPrimary
                 selectByMouse: true
                 font.pixelSize: 13
+                leftPadding: 36
+                rightPadding: 12
 
                 background: Rectangle {
-                    color: "#F5F7FA"
-                    border.color: searchField.activeFocus ? "#14B8A6" : "#E8ECF0"
-                    border.width: searchField.activeFocus ? 2 : 1
-                    radius: 8
+                    implicitHeight: 36
+                    color: Theme.inputBg
+                    border.color: searchField.activeFocus ? Theme.accent : Theme.border
+                    border.width: 1
+                    radius: 10
+
+                    Behavior on border.color { ColorAnimation { duration: 120 } }
+
+                    Image {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        height: 16
+                        sourceSize: Qt.size(16, 16)
+                        source: "qrc:/icons/search.svg"
+                    }
                 }
             }
 
             // 添加联系人按钮
             RoundButton {
-                text: "+"
-                font.pixelSize: 18
-                Material.background: "#14B8A6"
-                Material.foreground: "white"
+                icon.source: "qrc:/icons/add.svg"
+                icon.color: Theme.accentText
+                icon.width: 18
+                icon.height: 18
+                Material.background: Theme.accent
+                Material.elevation: 0
                 onClicked: addContactDialog.open()
             }
         }
@@ -54,7 +74,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             height: 1
-            color: "#DDE2E6"
+            color: Theme.divider
         }
 
         // 联系人列表
@@ -64,54 +84,58 @@ Item {
             Layout.fillHeight: true
             clip: true
             model: contactsModel
-            spacing: 4
+            spacing: 6
+
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
             delegate: Rectangle {
                 width: contactsList.width
-                height: 60
-                color: mouseArea.containsMouse ? "#F5F7FA" : "#FFFFFF"
-                radius: 8
-                border.color: "#E8ECF0"
+                height: 64
+                radius: 12
+                color: mouseArea.containsMouse ? Theme.cardHover : Theme.card
                 border.width: 1
+                border.color: Theme.divider
+
+                Behavior on color { ColorAnimation { duration: 100 } }
 
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 16
                     anchors.rightMargin: 16
-                    spacing: 12
+                    spacing: 14
 
-                    // 头像
+                    // 头像：浅青底 + 首字母
                     Rectangle {
                         Layout.preferredWidth: 40
                         Layout.preferredHeight: 40
                         radius: 20
-                        color: "#14B8A6"
+                        color: Theme.accentSoft
 
                         Label {
                             anchors.centerIn: parent
                             text: name.toString().charAt(0).toUpperCase()
                             font.pixelSize: 16
                             font.bold: true
-                            color: "white"
+                            color: Theme.accent
                         }
                     }
 
                     // 联系人信息
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: 3
 
                         Label {
                             text: name
                             font.pixelSize: 14
-                            font.bold: true
-                            color: "#2C3E50"
+                            font.weight: Font.DemiBold
+                            color: Theme.textPrimary
                         }
 
                         Label {
                             text: number
                             font.pixelSize: 12
-                            color: "#78848D"
+                            color: Theme.textSecondary
                         }
                     }
 
@@ -119,10 +143,12 @@ Item {
                     RoundButton {
                         Layout.preferredWidth: 36
                         Layout.preferredHeight: 36
-                        text: "\u260E"
-                        font.pixelSize: 14
-                        Material.background: "#14B8A6"
-                        Material.foreground: "white"
+                        icon.source: "qrc:/icons/phone.svg"
+                        icon.color: Theme.accentText
+                        icon.width: 16
+                        icon.height: 16
+                        Material.background: Theme.accent
+                        Material.elevation: 0
 
                         onClicked: {
                             callManager.makeCall(number)
@@ -143,19 +169,21 @@ Item {
             // 空状态
             ColumnLayout {
                 anchors.centerIn: parent
-                spacing: 8
+                spacing: 12
 
-                Label {
-                    text: "\uD83D\uDC64"
-                    font.pixelSize: 48
+                Image {
+                    source: "qrc:/icons/user.svg"
+                    width: 48
+                    height: 48
+                    sourceSize: Qt.size(48, 48)
+                    opacity: 0.5
                     Layout.alignment: Qt.AlignHCenter
-                    opacity: 0.3
                 }
 
                 Label {
                     text: "No contacts"
                     font.pixelSize: 15
-                    color: "#95A5A6"
+                    color: Theme.textMuted
                     Layout.alignment: Qt.AlignHCenter
                 }
             }
@@ -170,6 +198,7 @@ Item {
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
+        Material.background: Theme.card
 
         width: 350
         contentWidth: 350 - leftPadding - rightPadding

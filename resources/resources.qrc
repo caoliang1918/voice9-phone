@@ -37,5 +37,32 @@
         <file>icons/nav_history_white.svg</file>
         <file>icons/nav_settings_gray.svg</file>
         <file>icons/nav_settings_white.svg</file>
+        <file>icons/nav_dialer_active.svg</file>
+        <file>icons/nav_contacts_active.svg</file>
+        <file>icons/nav_history_active.svg</file>
+        <file>icons/nav_settings_active.svg</file>
+        <file>icons/phone.svg</file>
+        <file>icons/phone_white.svg</file>
+        <file>icons/call_incoming.svg</file>
+        <file>icons/call_outgoing.svg</file>
+        <file>icons/call_missed.svg</file>
+        <file>icons/backspace.svg</file>
+        <file>icons/search.svg</file>
+        <file>icons/user.svg</file>
+        <file>icons/chevron_down.svg</file>
+        <file>icons/folder.svg</file>
+        <file>icons/play.svg</file>
+        <file>icons/pause.svg</file>
+        <file>icons/sec_accounts_gray.svg</file>
+        <file>icons/sec_accounts_active.svg</file>
+        <file>icons/sec_audio_gray.svg</file>
+        <file>icons/sec_audio_active.svg</file>
+        <file>icons/sec_video_gray.svg</file>
+        <file>icons/sec_video_active.svg</file>
+        <file>icons/sec_network_gray.svg</file>
+        <file>icons/sec_network_active.svg</file>
+        <file>icons/sec_general_gray.svg</file>
+        <file>icons/sec_general_active.svg</file>
+        <file>icons/check.svg</file>
     </qresource>
 </RCC>

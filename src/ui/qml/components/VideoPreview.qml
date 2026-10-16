@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Voice9Phone
 
 /**
  * 视频预览组件
@@ -17,8 +18,8 @@ Item {
     // 背景
     Rectangle {
         anchors.fill: parent
-        color: "#1A1A2E"
-        radius: 8
+        color: Theme.card
+        radius: 10
 
         // 占位图标
         ColumnLayout {
@@ -35,7 +36,7 @@ Item {
             Label {
                 text: isLocal ? "本地预览" : "远端视频"
                 font.pixelSize: 12
-                color: "#7F8C8D"
+                color: Theme.textSecondary
                 Layout.alignment: Qt.AlignHCenter
             }
         }

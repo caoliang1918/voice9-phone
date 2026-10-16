@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Voice9Phone
 
 // 实时音量柱（参考 Linphone 通话界面）：
 // 竖直圆角柱体，填充高度随电平（0-100）动态波动，底部锚定
@@ -39,7 +40,7 @@ Column {
             anchors.margins: 1
             height: level <= 0 ? 0 : Math.max(6, (parent.height - 2) * level / 100)
             radius: 3
-            color: "#2ECC71"
+            color: Theme.success
 
             // 80ms 与电平采样周期（100ms）匹配，波动连贯不跳变
             Behavior on height {

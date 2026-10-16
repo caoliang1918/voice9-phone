@@ -4,9 +4,10 @@ import QtQuick.Controls.Material
 import QtQuick.Window
 import QtQuick.Layouts
 import QtMultimedia
+import Voice9Phone
 
 // 来电弹窗：屏幕右下角置顶小窗，振铃时自动弹出，提供接听/挂断按钮。
-// 样式参考 linphone：白色卡片 + 左上角绿色三角 + 圆形头像 + 大号操作按钮。
+// 样式：深色卡片 + 左上角绿色三角 + 圆形头像 + 大号操作按钮。
 // 独立于主窗口，主窗口最小化或未打开时也能提示来电。
 Window {
     id: popupWindow
@@ -68,13 +69,15 @@ Window {
         }
     }
 
-    // 主卡片
+    // 主卡片（无边框窗口在桌面上需要一圈细边界定轮廓）
     Rectangle {
         anchors.fill: parent
-        radius: 12
-        color: "#FFFFFF"
+        radius: 14
+        color: Theme.card
+        border.width: 1
+        border.color: Theme.border
 
-        // 左上角绿色三角（左上角改为圆弧，与卡片 radius:12 匹配）
+        // 左上角绿色三角（左上角改为圆弧，与卡片 radius 匹配）
         Canvas {
             anchors.left: parent.left
             anchors.top: parent.top
@@ -84,15 +87,15 @@ Window {
             onPaint: {
                 var ctx = getContext("2d")
                 ctx.reset()
-                ctx.fillStyle = "#2ECC71"
+                ctx.fillStyle = String(Theme.success)
                 ctx.beginPath()
-                // 从顶部 (12,0) 开始，沿圆弧到左侧 (0,12)，再到右下角 (0,36)、(36,0)
-                ctx.moveTo(12, 0)
+                // 从顶部 (14,0) 开始，沿圆弧到左侧 (0,14)，再到右下角 (0,36)、(36,0)
+                ctx.moveTo(14, 0)
                 ctx.lineTo(36, 0)
                 ctx.lineTo(0, 36)
-                ctx.lineTo(0, 12)
-                // 左上角圆弧：圆心(12,12)，半径12，从 180° 到 270°
-                ctx.arc(12, 12, 12, Math.PI, 1.5 * Math.PI)
+                ctx.lineTo(0, 14)
+                // 左上角圆弧：圆心(14,14)，半径14，从 180° 到 270°
+                ctx.arc(14, 14, 14, Math.PI, 1.5 * Math.PI)
                 ctx.closePath()
                 ctx.fill()
 
@@ -120,13 +123,13 @@ Window {
             anchors.margins: 16
             spacing: 14
 
-            // 头像：灰色圆形 + 人物剪影
+            // 头像：深色圆形 + 人物剪影
             Rectangle {
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
                 radius: 24
-                color: "#757575"
+                color: Theme.callButtonBg
 
                 // 人物剪影（头 + 肩）
                 Item {
@@ -141,7 +144,7 @@ Window {
                         width: 14
                         height: 14
                         radius: 7
-                        color: "#FFFFFF"
+                        color: Theme.textPrimary
                     }
                     // 肩
                     Rectangle {
@@ -150,7 +153,7 @@ Window {
                         width: 24
                         height: 12
                         radius: 12
-                        color: "#FFFFFF"
+                        color: Theme.textPrimary
                     }
                 }
             }
@@ -166,7 +169,7 @@ Window {
                     text: callManager.remoteName !== ""
                           ? callManager.remoteName
                           : callManager.remoteNumber
-                    color: "#212121"
+                    color: Theme.textPrimary
                     font.pixelSize: 20
                     font.bold: true
                     elide: Text.ElideRight
@@ -184,7 +187,7 @@ Window {
                                    : ""
                         return "sip:" + num + "@" + server
                     }
-                    color: "#9E9E9E"
+                    color: Theme.textSecondary
                     font.pixelSize: 13
                     elide: Text.ElideRight
                     visible: text !== ""
@@ -206,15 +209,14 @@ Window {
                 width: 60
                 height: 60
 
-                // 阴影
+                // 外发光
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 56
-                    height: 56
-                    radius: 28
-                    color: "#2ECC71"
-                    opacity: 0.3
-                    transform: Translate { y: 3 }
+                    width: 60
+                    height: 60
+                    radius: 30
+                    color: Theme.success
+                    opacity: 0.22
                 }
 
                 // 按钮主体
@@ -224,7 +226,7 @@ Window {
                     width: 56
                     height: 56
                     radius: 28
-                    color: "#2ECC71"
+                    color: Theme.success
 
                     Behavior on scale {
                         NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
@@ -260,15 +262,14 @@ Window {
                 width: 60
                 height: 60
 
-                // 阴影
+                // 外发光
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 56
-                    height: 56
-                    radius: 28
-                    color: "#E74C3C"
-                    opacity: 0.3
-                    transform: Translate { y: 3 }
+                    width: 60
+                    height: 60
+                    radius: 30
+                    color: Theme.danger
+                    opacity: 0.22
                 }
 
                 // 按钮主体
@@ -278,7 +279,7 @@ Window {
                     width: 56
                     height: 56
                     radius: 28
-                    color: "#E74C3C"
+                    color: Theme.danger
 
                     Behavior on scale {
                         NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
