@@ -22,6 +22,7 @@ struct CallHistoryEntry {
     QString direction;      // "incoming"（呼入）/ "outgoing"（外呼）
     bool answered = false;  // 是否接通：呼入未接通 = 未接来电，外呼未接通 = 未接听/失败
     QString accountId;      // 所属账号（username@server）
+    QString recordingFile;  // 通话录音文件绝对路径（未录音为空）
     QDateTime timestamp;    // 通话开始时间
     int durationSeconds = 0;
 };

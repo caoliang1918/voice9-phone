@@ -50,6 +50,9 @@
         <file>icons/history_inbound_missed.svg</file>
         <file>icons/history_outbound.svg</file>
         <file>icons/history_outbound_failed.svg</file>
+        <file>icons/add_white.svg</file>
+        <file>icons/play_accent.svg</file>
+        <file>icons/close_gray.svg</file>
         <file>icons/backspace.svg</file>
         <file>icons/search.svg</file>
         <file>icons/user.svg</file>

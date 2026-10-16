@@ -115,7 +115,12 @@ bool SipEndpoint::initialize()
         epConfig.medConfig.audioFramePtime = 20;        // 帧时长 (ms)
         epConfig.medConfig.noVad = true;                // 关闭 VAD：避免舒适噪声和语音截断，让声音更连续干净
         epConfig.medConfig.ecTailLen = 200;             // 回声消除尾长 (ms)
-        epConfig.medConfig.ecOptions = PJMEDIA_ECHO_USE_NOISE_SUPPRESSOR | PJMEDIA_ECHO_USE_GAIN_CONTROLLER;
+        // 强制使用 PJSIP 软件回声消除（PJMEDIA_ECHO_USE_SW_ECHO）：
+        // 否则 macOS 会改用系统 VoiceProcessingIO 音频单元，它会
+        // ① 压低其他应用的音量（ducking）；② 忽略指定设备、只走系统默认设备
+        epConfig.medConfig.ecOptions = PJMEDIA_ECHO_USE_SW_ECHO
+                                     | PJMEDIA_ECHO_USE_NOISE_SUPPRESSOR
+                                     | PJMEDIA_ECHO_USE_GAIN_CONTROLLER;
 
         // 用户代理字符串
         epConfig.uaConfig.userAgent = "Voice9Phone/1.0";

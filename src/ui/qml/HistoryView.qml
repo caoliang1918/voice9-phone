@@ -2,12 +2,68 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtMultimedia
 import Voice9Phone
 
 Item {
     id: historyView
 
     property string errorText: ""
+
+    // ── 录音播放 ──
+    // 当前播放的录音（URL + 标题），为空表示播放条隐藏
+    property string playingUrl: ""
+    property string playingTitle: ""
+    property string playingSubtitle: ""
+    property int playingRow: -1
+
+    function playRecording(row, url, title, subtitle) {
+        if (playingUrl === url) {
+            // 同一条：切换暂停 / 继续
+            if (player.playbackState === MediaPlayer.PlayingState) player.pause()
+            else player.play()
+            return
+        }
+        playingRow = row
+        playingUrl = url
+        playingTitle = title
+        playingSubtitle = subtitle
+        player.source = url
+        player.play()
+    }
+
+    function closePlayer() {
+        player.stop()
+        player.source = ""
+        playingUrl = ""
+        playingRow = -1
+    }
+
+    function formatMs(ms) {
+        var total = Math.max(0, Math.floor(ms / 1000))
+        var m = Math.floor(total / 60)
+        var sec = total % 60
+        return m + ":" + (sec < 10 ? "0" : "") + sec
+    }
+
+    MediaPlayer {
+        id: player
+        audioOutput: AudioOutput { id: audioOut }
+        onErrorOccurred: function(error, errorString) {
+            historyView.showError("Cannot play recording: " + errorString)
+            historyView.closePlayer()
+        }
+    }
+
+    // 开始通话或离开页面时停止播放，避免和通话声音叠在一起
+    Connections {
+        target: callManager
+        function onActiveCallChanged() {
+            if (callManager.hasActiveCall && player.playbackState === MediaPlayer.PlayingState)
+                player.pause()
+        }
+    }
+    onVisibleChanged: if (!visible && player.playbackState === MediaPlayer.PlayingState) player.pause()
 
     // 回拨：使用该条记录绑定的 SIP 账号；账号已被删除时回退到默认账号并提示
     function callBack(number, accountId) {
@@ -71,6 +127,8 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 24
+        // 播放条出现时为其让出底部空间，避免遮住最后几条记录
+        anchors.bottomMargin: playerBar.visible ? playerBar.height + 28 : 24
         spacing: 16
 
         // ── 标题行 ──
@@ -193,8 +251,6 @@ Item {
                 id: searchField
                 Layout.preferredWidth: 220
                 Layout.preferredHeight: 36
-                placeholderText: "Search number or name"
-                placeholderTextColor: text.length > 0 ? "transparent" : Theme.textMuted
                 font.pixelSize: 13
                 color: Theme.textPrimary
                 leftPadding: 34
@@ -220,6 +276,17 @@ Item {
                         height: 15
                         sourceSize: Qt.size(15, 15)
                         source: "qrc:/icons/search.svg"
+                    }
+
+                    // 自绘提示文字（Material 的 placeholder 获得焦点时会上浮）
+                    Label {
+                        anchors.left: parent.left
+                        anchors.leftMargin: searchField.leftPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: searchField.text.length === 0
+                        text: "Search number or name"
+                        font.pixelSize: 13
+                        color: Theme.textMuted
                     }
                 }
 
@@ -292,6 +359,10 @@ Item {
                 required property string account
                 required property string durationText
                 required property string timeText
+                required property string recording
+                required property bool hasRecording
+                readonly property bool isPlaying: historyView.playingUrl !== ""
+                                                  && historyView.playingUrl === recording
 
                 readonly property bool inbound: direction === "incoming"
                 readonly property bool missed: inbound && !answered
@@ -307,7 +378,7 @@ Item {
                 radius: 12
                 color: rowHover.hovered ? Theme.cardHover : Theme.card
                 border.width: 1
-                border.color: Theme.divider
+                border.color: isPlaying ? Theme.accent : Theme.divider
 
                 Behavior on color { ColorAnimation { duration: 100 } }
 
@@ -375,10 +446,48 @@ Item {
                         }
                     }
 
-                    // 时间 + 时长
+                    // 录音：有录音时常显播放按钮（播放中显示暂停）
+                    AbstractButton {
+                        id: playBtn
+                        // 无录音时隐藏但保留占位（opacity），保证各行列对齐
+                        opacity: row.hasRecording ? 1 : 0
+                        enabled: row.hasRecording
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
+                        hoverEnabled: true
+                        focusPolicy: Qt.NoFocus
+                        readonly property bool active: row.isPlaying
+                                                       && player.playbackState === MediaPlayer.PlayingState
+                        onClicked: historyView.playRecording(row.index, row.recording, row.displayName,
+                                                             (row.inbound ? "Inbound" : "Outbound")
+                                                             + "  ·  " + row.timeText)
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+                        background: Rectangle {
+                            radius: width / 2
+                            color: playBtn.active ? Theme.accent
+                                 : (playBtn.hovered || row.isPlaying ? Theme.accentSoft : "transparent")
+                            border.width: playBtn.active ? 0 : 1
+                            border.color: Theme.accentSoft
+                            Behavior on color { ColorAnimation { duration: 100 } }
+                        }
+                        contentItem: Item {
+                            Image {
+                                anchors.centerIn: parent
+                                anchors.horizontalCenterOffset: playBtn.active ? 0 : 1
+                                width: 14
+                                height: 14
+                                sourceSize: Qt.size(14, 14)
+                                source: playBtn.active ? "qrc:/icons/pause.svg" : "qrc:/icons/play_accent.svg"
+                            }
+                        }
+                    }
+
+                    // 时间 + 时长（固定宽度，保证各行播放按钮对齐）
                     ColumnLayout {
                         spacing: 3
                         Layout.alignment: Qt.AlignVCenter
+                        Layout.preferredWidth: 72
 
                         Label {
                             Layout.alignment: Qt.AlignRight
@@ -408,10 +517,20 @@ Item {
                             onClicked: historyView.callBack(row.number, row.account)
                         }
                         RowIconButton {
+                            iconSource: "qrc:/icons/folder.svg"
+                            visible: row.hasRecording
+                            enabled: rowHover.hovered
+                            tip: "Show recording in Finder"
+                            onClicked: callHistoryModel.revealRecording(row.index)
+                        }
+                        RowIconButton {
                             iconSource: "qrc:/icons/delete.svg"
                             enabled: rowHover.hovered
                             tip: "Delete"
-                            onClicked: callHistoryModel.remove(row.index)
+                            onClicked: {
+                                if (row.isPlaying) historyView.closePlayer()
+                                callHistoryModel.remove(row.index)
+                            }
                         }
                     }
                 }
@@ -442,11 +561,136 @@ Item {
         }
     }
 
+    // 录音播放条（底部，播放录音时出现）
+    Rectangle {
+        id: playerBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 16
+        height: 64
+        radius: 14
+        color: Theme.card
+        border.width: 1
+        border.color: Theme.divider
+        visible: historyView.playingUrl !== ""
+
+        // 轻微投影
+        Rectangle {
+            z: -1
+            anchors.fill: parent
+            anchors.topMargin: 2
+            anchors.bottomMargin: -2
+            radius: parent.radius
+            color: "#14000000"
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: 12
+
+            // 播放 / 暂停
+            AbstractButton {
+                id: barPlay
+                Layout.preferredWidth: 40
+                Layout.preferredHeight: 40
+                focusPolicy: Qt.NoFocus
+                onClicked: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play()
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                background: Rectangle {
+                    radius: width / 2
+                    color: barPlay.pressed ? Theme.accentPressed : Theme.accent
+                }
+                contentItem: Item {
+                    Image {
+                        anchors.centerIn: parent
+                        anchors.horizontalCenterOffset: player.playbackState === MediaPlayer.PlayingState ? 0 : 1
+                        width: 16
+                        height: 16
+                        sourceSize: Qt.size(16, 16)
+                        source: player.playbackState === MediaPlayer.PlayingState
+                                ? "qrc:/icons/pause.svg" : "qrc:/icons/play.svg"
+                    }
+                }
+            }
+
+            // 标题
+            ColumnLayout {
+                Layout.preferredWidth: 160
+                spacing: 2
+                Label {
+                    Layout.fillWidth: true
+                    text: historyView.playingTitle
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    color: Theme.textPrimary
+                    elide: Text.ElideRight
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: historyView.playingSubtitle
+                    font.pixelSize: 11
+                    color: Theme.textMuted
+                    elide: Text.ElideRight
+                }
+            }
+
+            // 进度
+            Label {
+                text: historyView.formatMs(seek.pressed ? seek.value : player.position)
+                font.pixelSize: 12
+                font.family: "Menlo"
+                color: Theme.textSecondary
+            }
+            Slider {
+                id: seek
+                Layout.fillWidth: true
+                from: 0
+                to: Math.max(1, player.duration)
+                value: player.position
+                enabled: player.seekable
+                onMoved: player.position = value
+            }
+            Label {
+                text: historyView.formatMs(player.duration)
+                font.pixelSize: 12
+                font.family: "Menlo"
+                color: Theme.textSecondary
+            }
+
+            // 关闭
+            AbstractButton {
+                id: barClose
+                Layout.preferredWidth: 30
+                Layout.preferredHeight: 30
+                focusPolicy: Qt.NoFocus
+                hoverEnabled: true
+                onClicked: historyView.closePlayer()
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                background: Rectangle {
+                    radius: width / 2
+                    color: barClose.hovered ? Theme.cardHover : "transparent"
+                }
+                contentItem: Item {
+                    Image {
+                        anchors.centerIn: parent
+                        width: 14
+                        height: 14
+                        sourceSize: Qt.size(14, 14)
+                        source: "qrc:/icons/close_gray.svg"
+                    }
+                }
+            }
+        }
+    }
+
     // 提示条（底部居中，4 秒后自动消失）
     Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 24
+        anchors.bottomMargin: playerBar.visible ? playerBar.height + 28 : 24
         width: Math.min(historyErrorLabel.implicitWidth + 32, parent.width - 40)
         height: 36
         radius: 18

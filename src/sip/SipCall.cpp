@@ -670,6 +670,7 @@ void SipCall::stopRecording()
     m_recorder = nullptr;
 
     LOG_INFO("Recording stopped: " + m_recordingFilePath);
+    m_lastRecordingFile = m_recordingFilePath;
     m_recordingFilePath.clear();
 
     // 录音结束后清理超过保留期（30 天）的历史目录

@@ -6,6 +6,9 @@
 #include <QList>
 #include <QTimer>
 
+class QAudioSource;
+class QIODevice;
+
 /**
  * @brief 音频设备管理
  *
@@ -134,6 +137,14 @@ public:
     Q_INVOKABLE void startLevelMonitor();
     Q_INVOKABLE void stopLevelMonitor();
 
+    /**
+     * @brief 麦克风测试：未通话时直接采集所选麦克风，驱动 captureLevel（设置页 Input level）
+     *
+     * 通话中麦克风由 PJSIP 占用，电平改由会议桥端口提供，测试自动暂停。
+     */
+    Q_INVOKABLE void startMicTest();
+    Q_INVOKABLE void stopMicTest();
+
     bool isSpeakerMuted() const { return m_speakerMuted; }
     bool isMicrophoneMuted() const { return m_microphoneMuted; }
 
@@ -146,6 +157,20 @@ signals:
 
 private:
     void updateLevels();
+    void setCaptureLevel(int level);
+    void onMicDataReady();
+    /**
+     * @brief 设置 PJSIP 采集/播放设备：通话中立即重开声卡，否则只记录、等下次通话再打开
+     *       （空闲时打开声卡会占用麦克风，没必要）
+     */
+    void applySoundDevices(int capturePjsipIdx, int playbackPjsipIdx);
+    /**
+     * @brief 返回 macOS 系统默认输入/输出设备对应的 PJSIP 设备索引，找不到返回 -1。
+     *
+     * PJSIP 的"默认设备"（-1/-2）实际取的是列表中第一个同时具备输入和输出的设备
+     *（常是 Teams/Zoom 等虚拟声卡），而非系统默认设备，因此需要显式解析。
+     */
+    int systemDefaultDeviceIndex(bool isCapture) const;
 
     QStringList m_captureDevices;
     QStringList m_playbackDevices;
@@ -158,4 +183,7 @@ private:
     bool m_microphoneMuted = false;
     bool m_echoCancellation = true;
     QTimer* m_levelTimer = nullptr;
+    QAudioSource* m_micSource = nullptr;
+    QIODevice* m_micIO = nullptr;
+    bool m_micTestWanted = false;  // UI 是否请求了麦克风测试（通话结束后据此恢复）
 };

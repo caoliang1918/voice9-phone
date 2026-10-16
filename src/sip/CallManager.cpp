@@ -475,6 +475,7 @@ void CallManager::loadCallHistory()
         entry.accountId = obj["account"].toString();
         entry.timestamp = QDateTime::fromString(obj["time"].toString(), Qt::ISODate);
         entry.durationSeconds = obj["duration"].toInt();
+        entry.recordingFile = obj["recording"].toString();
         if (entry.number.isEmpty() || !entry.timestamp.isValid())
             continue;
         m_callHistory.append(entry);
@@ -498,6 +499,8 @@ void CallManager::saveCallHistory() const
         obj["account"] = entry.accountId;
         obj["time"] = entry.timestamp.toString(Qt::ISODate);
         obj["duration"] = entry.durationSeconds;
+        if (!entry.recordingFile.isEmpty())
+            obj["recording"] = entry.recordingFile;
         arr.append(obj);
     }
 
@@ -693,6 +696,7 @@ void CallManager::onCallEnded(int callId, const QString& number, int duration)
         // 开始时间：接通的按"挂断时间 - 通话时长"推算，未接通的即为当前时间
         entry.timestamp = QDateTime::currentDateTime().addSecs(-duration);
         entry.durationSeconds = duration;
+        entry.recordingFile = endedCall->recordingFile();
         addCallHistory(entry);
     }
     emit callEnded(number, duration);

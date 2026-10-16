@@ -99,8 +99,9 @@ Rectangle {
                         color: Theme.textPrimary
                     }
 
-                    // 下拉箭头
+                    // 下拉箭头（只有一个账号时无可切换，不显示）
                     Image {
+                        visible: accountManager.count > 1
                         Layout.alignment: Qt.AlignVCenter
                         width: 14
                         height: 14
@@ -130,6 +131,7 @@ Rectangle {
                 MouseArea {
                     id: switcherArea
                     anchors.fill: parent
+                    enabled: accountManager.count > 1
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: accountMenu.open()
@@ -149,10 +151,15 @@ Rectangle {
                     topPadding: 4
                     bottomPadding: 4
 
-                    // 版本号变化时重建菜单内容，确保 displayName 是最新的
-                    // 用数组 model：_version 变化时数组引用改变，强制 Repeater 重建
+                    // 每个账号一项。model 为账号数量（整数）；_version 变化时
+                    // 先求值它再返回 count，使 accountInfoChanged 后整组菜单项重建、刷新 displayName。
+                    // （原来写成 [_version, count] 两元素数组，菜单恒为 2 行：单账号多一行空白，
+                    //   超过 2 个账号时后面的显示不出来）
                     Repeater {
-                        model: [accountSwitcher._version, accountManager.count]
+                        model: {
+                            accountSwitcher._version
+                            return accountManager.count
+                        }
                         MenuItem {
                             width: accountMenu.width
                             text: accountSwitcher.displayNameAt(index)

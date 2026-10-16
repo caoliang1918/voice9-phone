@@ -118,41 +118,26 @@ Item {
             Layout.preferredWidth: 360
             Layout.preferredHeight: 56
             Layout.alignment: Qt.AlignHCenter
-            placeholderText: "Enter number"
             font.pixelSize: text.length > 18 ? 22 : (text.length > 13 ? 28 : 36)
             font.weight: Font.Light
             font.letterSpacing: 1.5
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            // 有号码或鼠标悬停在文字区域时隐藏提示文字，否则显示。
-            // 注：Material 风格的 TextField 有内容时会把提示文字浮到上方而不是隐藏，需显式置透明
-            placeholderTextColor: (text.length > 0 || textHover.hovered) ? "transparent" : Theme.textMuted
-            Behavior on placeholderTextColor { ColorAnimation { duration: 150 } }
             color: Theme.textPrimary
             selectByMouse: true
             inputMethodHints: Qt.ImhDialableCharactersOnly
             background: Item {}
 
-            // 输入框其余空白处用普通箭头，只有文字区域显示 I 形光标
+            // 输入框其余空白处用普通箭头，只有号码文字区域显示 I 形光标
             HoverHandler { cursorShape: Qt.ArrowCursor }
 
-            TextMetrics {
-                id: placeholderMetrics
-                font: numberField.font
-                text: numberField.placeholderText
-            }
-
-            // 文字区域：有号码时为号码的宽度，无号码时为提示文字的宽度
             Item {
                 anchors.centerIn: parent
-                width: (numberField.text.length > 0 ? numberField.contentWidth
-                                                     : placeholderMetrics.advanceWidth) + 8
+                visible: numberField.text.length > 0
+                width: numberField.contentWidth + 8
                 height: numberField.contentHeight
 
-                HoverHandler {
-                    id: textHover
-                    cursorShape: Qt.IBeamCursor
-                }
+                HoverHandler { cursorShape: Qt.IBeamCursor }
             }
 
             Behavior on font.pixelSize { NumberAnimation { duration: 120 } }

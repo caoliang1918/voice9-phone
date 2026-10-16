@@ -1,6 +1,13 @@
 #include "CallHistoryModel.h"
 
+#include "utils/StorageManager.h"
+
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QLocale>
+#include <QProcess>
+#include <QUrl>
 
 CallHistoryModel::CallHistoryModel(QObject* parent)
     : QAbstractListModel(parent)
@@ -62,6 +69,12 @@ QVariant CallHistoryModel::data(const QModelIndex& index, int role) const
     }
     case TimeTextRole:
         return entry.timestamp.toString("HH:mm");
+    case RecordingRole: {
+        const QString path = resolveRecording(entry);
+        return path.isEmpty() ? QString() : QUrl::fromLocalFile(path).toString();
+    }
+    case HasRecordingRole:
+        return !resolveRecording(entry).isEmpty();
     }
 
     return QVariant();
@@ -79,7 +92,9 @@ QHash<int, QByteArray> CallHistoryModel::roleNames() const
         {AnsweredRole,     "answered"},
         {AccountRole,      "account"},
         {DateGroupRole,    "dateGroup"},
-        {TimeTextRole,     "timeText"}
+        {TimeTextRole,     "timeText"},
+        {RecordingRole,    "recording"},
+        {HasRecordingRole, "hasRecording"}
     };
 }
 
@@ -143,6 +158,91 @@ void CallHistoryModel::clear()
 {
     // CallManager 清空后发出 callHistoryChanged，由 refresh() 同步本模型
     CallManager::instance().clearCallHistory();
+}
+
+QVariantList CallHistoryModel::recentCalls(const QString& number, int limit) const
+{
+    QVariantList result;
+    for (const auto& entry : m_entries) {
+        if (entry.number != number)
+            continue;
+        const QDate date = entry.timestamp.date();
+        const QDate today = QDate::currentDate();
+        QString dateText;
+        if (date == today) dateText = QStringLiteral("Today");
+        else if (date == today.addDays(-1)) dateText = QStringLiteral("Yesterday");
+        else dateText = QLocale(QLocale::English).toString(date, date.year() == today.year() ? "MMM d" : "MMM d, yyyy");
+
+        QString durationText;
+        if (!entry.answered) {
+            durationText = entry.direction == "incoming" ? QStringLiteral("Missed") : QStringLiteral("No answer");
+        } else {
+            const int m = entry.durationSeconds / 60, sec = entry.durationSeconds % 60;
+            durationText = QString("%1:%2").arg(m).arg(sec, 2, 10, QChar('0'));
+        }
+
+        result.append(QVariantMap{
+            {"direction", entry.direction},
+            {"answered", entry.answered},
+            {"account", entry.accountId},
+            {"when", dateText + "  " + entry.timestamp.toString("HH:mm")},
+            {"durationText", durationText}
+        });
+        if (result.size() >= limit)
+            break;
+    }
+    return result;
+}
+
+QString CallHistoryModel::resolveRecording(const CallHistoryEntry& entry) const
+{
+    if (!entry.recordingFile.isEmpty())
+        return QFileInfo::exists(entry.recordingFile) ? entry.recordingFile : QString();
+
+    // 旧记录（没有保存路径）：录音文件名为 "yyyy-MM-dd_HH-mm-ss_主叫_被叫_ID.wav"，
+    // 在媒体建立时开始（未接通的外呼也可能因早期媒体/回铃音产生录音）。
+    // 按 本机账号 + 对方号码 + 时间窗口 匹配：
+    //   已接通：录音开始 ≈ 记录开始时间（挂断 - 时长），容差 10 秒
+    //   未接通：记录时间为挂断时间，录音开始于振铃期间，向前放宽到 120 秒
+    const QString local = StorageManager::sanitizeFileName(entry.accountId.section('@', 0, 0));
+    const int before = entry.answered ? 10 : 120;
+    const QDir dir(StorageManager::recordRootDir() + "/" + entry.timestamp.date().toString("yyyyMMdd"));
+    if (!dir.exists())
+        return QString();
+
+    const QString remote = StorageManager::sanitizeFileName(entry.number);
+    const QStringList files = dir.entryList({QStringLiteral("*.wav")}, QDir::Files, QDir::Name);
+    for (const QString& name : files) {
+        const QStringList parts = name.split('_');
+        if (parts.size() < 5)
+            continue;
+        const QDateTime t = QDateTime::fromString(parts[0] + "_" + parts[1], "yyyy-MM-dd_HH-mm-ss");
+        const bool incoming = entry.direction == "incoming";
+        const QString& fileRemote = incoming ? parts[2] : parts[3];
+        const QString& fileLocal = incoming ? parts[3] : parts[2];
+        if (fileRemote != remote || (!local.isEmpty() && fileLocal != local) || !t.isValid())
+            continue;
+        const qint64 delta = entry.timestamp.secsTo(t);  // 录音开始 - 记录时间
+        if (delta >= -before && delta <= 10)
+            return dir.absoluteFilePath(name);
+    }
+    return QString();
+}
+
+void CallHistoryModel::revealRecording(int row) const
+{
+    if (row < 0 || row >= m_visible.size())
+        return;
+    const QString path = resolveRecording(m_entries.at(m_visible.at(row)));
+    if (path.isEmpty())
+        return;
+#ifdef Q_OS_MACOS
+    QProcess::startDetached("open", {"-R", path});
+#elif defined(Q_OS_WIN)
+    QProcess::startDetached("explorer", {"/select,", QDir::toNativeSeparators(path)});
+#else
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+#endif
 }
 
 void CallHistoryModel::remove(int row)

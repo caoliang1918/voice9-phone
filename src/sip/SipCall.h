@@ -128,6 +128,8 @@ public:
 
     // 协商转接的协商呼叫标记（Transfer 第一阶段拨给转接目标的那通呼叫）
     bool isTransferConsult() const { return m_transferConsult; }
+    // 本通通话的录音文件（录音停止后仍保留，供通话记录绑定；未录音为空）
+    QString recordingFile() const { return m_lastRecordingFile; }
     void setTransferConsult(bool v) { m_transferConsult = v; }
     void setRemoteNumber(const QString& number) { m_remoteNumber = number; }
     void setRemoteName(const QString& name) { m_remoteName = name; }
@@ -223,6 +225,7 @@ private:
     // 录音
     pjsua2::AudioMediaRecorder* m_recorder = nullptr;
     QString m_recordingFilePath;
+    QString m_lastRecordingFile;  // 最近一次完成的录音文件（stopRecording 后保留）
     QString m_callIdTag;
 
     // 码率采样：两次 audioStats() 间的字节增量换算瞬时带宽

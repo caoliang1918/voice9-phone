@@ -1,5 +1,6 @@
 #include "AudioDeviceManager.h"
 #include "sip/SipEndpoint.h"
+#include "sip/CallManager.h"
 #include "utils/Logger.h"
 #include "sip/pjsua2_compat.h"
 
@@ -7,8 +8,14 @@
 
 #ifdef Q_OS_MACOS
 #include <CoreAudio/CoreAudio.h>
-#include <AudioToolbox/AudioServices.h>
 #endif
+
+#include <QAudioDevice>
+#include <QAudioFormat>
+#include <QAudioSource>
+#include <QMediaDevices>
+#include <QtEndian>
+#include <cmath>
 
 #include <QFile>
 #include <QTemporaryFile>
@@ -24,6 +31,7 @@ AudioDeviceManager::AudioDeviceManager(QObject* parent)
 AudioDeviceManager::~AudioDeviceManager()
 {
     stopLevelMonitor();
+    stopMicTest();
 }
 
 AudioDeviceManager& AudioDeviceManager::instance()
@@ -35,7 +43,95 @@ AudioDeviceManager& AudioDeviceManager::instance()
 void AudioDeviceManager::initialize()
 {
     refreshDevices();
+
+    // PJSIP 默认设备（-1/-2）取的是列表里第一个"同时有输入和输出"的设备，
+    // 本机上常是 Microsoft Teams Audio 等虚拟声卡。启动时显式改为系统默认设备
+    const int cap = systemDefaultDeviceIndex(true);
+    const int pb = systemDefaultDeviceIndex(false);
+    if (cap >= 0 || pb >= 0) {
+        applySoundDevices(cap >= 0 ? cap : m_currentCaptureDevice,
+                          pb >= 0 ? pb : m_currentPlaybackDevice);
+        m_currentRingerDevice = m_currentPlaybackDevice;
+        emit devicesChanged();
+    }
+
+    // 通话开始时释放测试用的麦克风（交给 PJSIP），结束后按需恢复
+    connect(&CallManager::instance(), &CallManager::activeCallChanged, this, [this]() {
+        if (CallManager::instance().hasActiveCall()) {
+            if (m_micSource) {
+                const bool wanted = m_micTestWanted;
+                stopMicTest();
+                m_micTestWanted = wanted;
+            }
+        } else if (m_micTestWanted && !m_micSource) {
+            startMicTest();
+        }
+    });
+
     LOG_INFO("Audio device manager initialized");
+}
+
+int AudioDeviceManager::systemDefaultDeviceIndex(bool isCapture) const
+{
+#ifdef Q_OS_MACOS
+    AudioObjectPropertyAddress addr = {
+        isCapture ? kAudioHardwarePropertyDefaultInputDevice
+                  : kAudioHardwarePropertyDefaultOutputDevice,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    AudioDeviceID devId = kAudioObjectUnknown;
+    UInt32 size = sizeof(devId);
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, nullptr, &size, &devId) != noErr
+        || devId == kAudioObjectUnknown) {
+        return -1;
+    }
+
+    CFStringRef nameRef = nullptr;
+    size = sizeof(nameRef);
+    AudioObjectPropertyAddress nameAddr = {
+        kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectGetPropertyData(devId, &nameAddr, 0, nullptr, &size, &nameRef) != noErr || !nameRef) {
+        return -1;
+    }
+    const QString name = QString::fromCFString(nameRef);
+    CFRelease(nameRef);
+
+    // 按名称 + 方向匹配（同一 USB 设备在 PJSIP 中会拆成输入/输出两项，同名）
+    try {
+        pjsua2::AudioDevInfoVector2 devs = pjsua2::Endpoint::instance().audDevManager().enumDev2();
+        for (unsigned i = 0; i < devs.size(); ++i) {
+            const bool dirOk = isCapture ? devs[i].inputCount > 0 : devs[i].outputCount > 0;
+            if (dirOk && QString::fromStdString(devs[i].name) == name)
+                return static_cast<int>(i);
+        }
+    } catch (...) {}
+#else
+    Q_UNUSED(isCapture)
+#endif
+    return -1;
+}
+
+void AudioDeviceManager::applySoundDevices(int capturePjsipIdx, int playbackPjsipIdx)
+{
+    m_currentCaptureDevice = capturePjsipIdx;
+    m_currentPlaybackDevice = playbackPjsipIdx;
+
+    pjsua_snd_dev_param param;
+    pjsua_snd_dev_param_default(&param);
+    param.capture_dev = capturePjsipIdx;
+    param.playback_dev = playbackPjsipIdx;
+    // 声卡未打开（无通话）时只记录设备，不立即打开：避免空闲时占用麦克风/扬声器
+    param.mode = pjsua_snd_is_active() ? 0 : PJSUA_SND_DEV_NO_IMMEDIATE_OPEN;
+
+    pj_status_t status = pjsua_set_snd_dev2(&param);
+    if (status != PJ_SUCCESS) {
+        LOG_WARNING("pjsua_set_snd_dev2 failed: " + QString::number(status));
+    }
+    LOG_INFO("Sound devices set - Capture: " + QString::number(capturePjsipIdx)
+             + ", Playback: " + QString::number(playbackPjsipIdx)
+             + (param.mode ? " (deferred until next call)" : ""));
 }
 
 void AudioDeviceManager::refreshDevices()
@@ -59,6 +155,12 @@ void AudioDeviceManager::refreshDevices()
             if (devInfo.outputCount > 0) {
                 m_playbackDevices.append(QString::fromStdString(devInfo.name));
             }
+        }
+
+        for (unsigned i = 0; i < captureDevs.size(); ++i) {
+            LOG_INFO("  PJSIP[" + QString::number(i) + "] " + QString::fromStdString(captureDevs[i].name)
+                     + " in=" + QString::number(captureDevs[i].inputCount)
+                     + " out=" + QString::number(captureDevs[i].outputCount));
         }
 
         // 获取当前设备
@@ -129,200 +231,25 @@ int AudioDeviceManager::comboIndexToDeviceIndex(int comboIndex, bool isCapture) 
     return isCapture ? -2 : -1;
 }
 
-#ifdef Q_OS_MACOS
-/**
- * @brief 通过 CoreAudio API 设置系统默认输出设备
- * @param deviceName PJSIP AudioDevInfo 中的设备名称
- */
-static void setMacOSDefaultOutputDevice(const QString& deviceName)
-{
-    // 枚举所有音频设备（不仅仅是默认输出设备）
-    AudioObjectPropertyAddress addr = {
-        kAudioHardwarePropertyDevices,
-        kAudioObjectPropertyScopeGlobal,
-        kAudioObjectPropertyElementMain
-    };
-    
-    UInt32 size = 0;
-    OSStatus status = AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &addr, 0, nullptr, &size);
-    if (status != noErr) {
-        LOG_WARNING("CoreAudio: failed to get devices size: " + QString::number(status));
-        return;
-    }
-    
-    int count = size / sizeof(AudioDeviceID);
-    std::vector<AudioDeviceID> devices(count);
-    status = AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, nullptr, &size, devices.data());
-    if (status != noErr) {
-        LOG_WARNING("CoreAudio: failed to enumerate devices: " + QString::number(status));
-        return;
-    }
-    
-    LOG_INFO("CoreAudio: Enumerated " + QString::number(count) + " total audio devices");
-    
-    for (int i = 0; i < count; ++i) {
-        // 检查设备是否有输出能力
-        AudioObjectPropertyAddress streamsAddr = {
-            kAudioDevicePropertyStreams,
-            kAudioDevicePropertyScopeOutput,
-            kAudioObjectPropertyElementMain
-        };
-        
-        UInt32 streamsSize = 0;
-        status = AudioObjectGetPropertyDataSize(devices[i], &streamsAddr, 0, nullptr, &streamsSize);
-        if (status != noErr || streamsSize == 0) {
-            continue; // 跳过没有输出流的设备
-        }
-        
-        // 获取设备名称进行匹配
-        CFStringRef nameRef = nullptr;
-        UInt32 nameSize = sizeof(CFStringRef);
-        AudioObjectPropertyAddress nameAddr = {
-            kAudioDevicePropertyDeviceNameCFString,
-            kAudioObjectPropertyScopeGlobal,
-            kAudioObjectPropertyElementMain
-        };
-        status = AudioObjectGetPropertyData(devices[i], &nameAddr, 0, nullptr, &nameSize, &nameRef);
-        if (status == noErr && nameRef) {
-            QString currentName = QString::fromCFString(nameRef);
-            CFRelease(nameRef);
-            
-            LOG_INFO("CoreAudio: Checking device [" + QString::number(i) + "]: '" + currentName + "' vs target '" + deviceName + "'");
-            
-            // 尝试多种匹配方式
-            bool matched = false;
-            if (currentName == deviceName) {
-                matched = true; // 完全匹配
-            } else if (currentName.contains(deviceName)) {
-                matched = true; // CoreAudio 名称包含 PJSIP 名称
-            } else if (deviceName.contains(currentName)) {
-                matched = true; // PJSIP 名称包含 CoreAudio 名称
-            } else {
-                // 提取括号前的核心名称进行匹配
-                int parenIdx = currentName.indexOf('(');
-                if (parenIdx > 0) {
-                    QString coreName = currentName.left(parenIdx).trimmed();
-                    // 移除前缀如 "AudioUnit Unknown: "
-                    int colonIdx = coreName.lastIndexOf(':');
-                    if (colonIdx > 0) {
-                        coreName = coreName.mid(colonIdx + 1).trimmed();
-                    }
-                    if (coreName == deviceName || coreName.contains(deviceName) || deviceName.contains(coreName)) {
-                        matched = true;
-                        LOG_INFO("CoreAudio: Matched via core name: '" + coreName + "'");
-                    }
-                }
-            }
-            
-            if (matched) {
-                // 设置为默认输出设备
-                AudioObjectPropertyAddress defaultAddr = {
-                    kAudioHardwarePropertyDefaultOutputDevice,
-                    kAudioObjectPropertyScopeGlobal,
-                    kAudioObjectPropertyElementMain
-                };
-                AudioDeviceID targetDevice = devices[i];
-                status = AudioObjectSetPropertyData(kAudioObjectSystemObject, &defaultAddr, 0, nullptr, sizeof(AudioDeviceID), &targetDevice);
-                if (status == noErr) {
-                    LOG_INFO("CoreAudio: Set system default output device to: " + currentName);
-                } else {
-                    LOG_WARNING("CoreAudio: Failed to set default output device: " + QString::number(status));
-                }
-                return; // 找到后立即返回
-            }
-        }
-    }
-    
-    LOG_WARNING("CoreAudio: No matching device found for: " + deviceName);
-    
-    // 打印所有可用设备名称用于调试
-    LOG_INFO("CoreAudio: All available output devices:");
-    for (int i = 0; i < count; ++i) {
-        CFStringRef nameRef = nullptr;
-        UInt32 nameSize = sizeof(CFStringRef);
-        AudioObjectPropertyAddress nameAddr = {
-            kAudioDevicePropertyDeviceNameCFString,
-            kAudioObjectPropertyScopeGlobal,
-            kAudioObjectPropertyElementMain
-        };
-        OSStatus getNameStatus = AudioObjectGetPropertyData(devices[i], &nameAddr, 0, nullptr, &nameSize, &nameRef);
-        if (getNameStatus == noErr && nameRef) {
-            QString devName = QString::fromCFString(nameRef);
-            CFRelease(nameRef);
-            
-            // 检查是否有输出流
-            AudioObjectPropertyAddress streamsAddr = {
-                kAudioDevicePropertyStreams,
-                kAudioDevicePropertyScopeOutput,
-                kAudioObjectPropertyElementMain
-            };
-            UInt32 streamsSize = 0;
-            OSStatus streamsStatus = AudioObjectGetPropertyDataSize(devices[i], &streamsAddr, 0, nullptr, &streamsSize);
-            if (streamsStatus == noErr && streamsSize > 0) {
-                LOG_INFO("  [" + QString::number(i) + "] '" + devName + "' (output)");
-            }
-        }
-    }
-}
-#endif
-
 void AudioDeviceManager::setCaptureDevice(int comboIndex)
 {
-    int pjsipIndex = comboIndexToDeviceIndex(comboIndex, true);
-    try {
-        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
-        adm.setCaptureDev(pjsipIndex);
-        m_currentCaptureDevice = pjsipIndex;
+    const int pjsipIndex = comboIndexToDeviceIndex(comboIndex, true);
+    applySoundDevices(pjsipIndex, m_currentPlaybackDevice);
+    emit currentDeviceChanged();
 
-        // macOS CoreAudio 后端不会自动重新打开声卡，需要强制重启
-        int pbIdx = adm.getPlaybackDev();
-        pj_status_t status = pjsua_set_snd_dev(pjsipIndex, pbIdx);
-        if (status != PJ_SUCCESS) {
-            LOG_WARNING("pjsua_set_snd_dev after capture switch: " + QString::number(status));
-        }
-
-        emit currentDeviceChanged();
-        LOG_INFO("Capture device set to PJSIP index: " + QString::number(pjsipIndex));
-    } catch (const pjsua2::Error& err) {
-        LOG_ERROR("Failed to set capture device: " + QString::fromStdString(err.reason));
+    // 麦克风测试进行中：切到新麦克风
+    if (m_micSource) {
+        stopMicTest();
+        startMicTest();
     }
 }
 
 void AudioDeviceManager::setPlaybackDevice(int comboIndex)
 {
-    int pjsipIndex = comboIndexToDeviceIndex(comboIndex, false);
-    try {
-        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
-        
-        // macOS: 先通过 CoreAudio API 设置系统默认输出设备
-#ifdef Q_OS_MACOS
-        pjsua2::AudioDevInfoVector2 devs = adm.enumDev2();
-        LOG_INFO("setPlaybackDevice: pjsipIndex=" + QString::number(pjsipIndex) 
-                 + ", devs.size()=" + QString::number(devs.size()));
-        if (pjsipIndex >= 0 && static_cast<unsigned>(pjsipIndex) < devs.size()) {
-            QString deviceName = QString::fromStdString(devs[pjsipIndex].name);
-            LOG_INFO("setPlaybackDevice: Calling setMacOSDefaultOutputDevice with: " + deviceName);
-            setMacOSDefaultOutputDevice(deviceName);
-        } else {
-            LOG_WARNING("setPlaybackDevice: Invalid pjsipIndex or out of range");
-        }
-#endif
-        
-        adm.setPlaybackDev(pjsipIndex);
-        m_currentPlaybackDevice = pjsipIndex;
-
-        // macOS CoreAudio 后端不会自动重新打开声卡，需要强制重启
-        int capIdx = adm.getCaptureDev();
-        pj_status_t status = pjsua_set_snd_dev(capIdx, pjsipIndex);
-        if (status != PJ_SUCCESS) {
-            LOG_WARNING("pjsua_set_snd_dev after playback switch: " + QString::number(status));
-        }
-
-        emit currentDeviceChanged();
-        LOG_INFO("Playback device set to PJSIP index: " + QString::number(pjsipIndex));
-    } catch (const pjsua2::Error& err) {
-        LOG_ERROR("Failed to set playback device: " + QString::fromStdString(err.reason));
-    }
+    // 只切换本应用的播放设备，不改动 macOS 系统默认输出设备（否则会连带切换其他应用）
+    const int pjsipIndex = comboIndexToDeviceIndex(comboIndex, false);
+    applySoundDevices(m_currentCaptureDevice, pjsipIndex);
+    emit currentDeviceChanged();
 }
 
 void AudioDeviceManager::setRingerDevice(int comboIndex)
@@ -333,36 +260,9 @@ void AudioDeviceManager::setRingerDevice(int comboIndex)
 
 void AudioDeviceManager::setSoundDevices(int captureComboIndex, int playbackComboIndex)
 {
-    int capPjsipIdx = comboIndexToDeviceIndex(captureComboIndex, true);
-    int pbPjsipIdx = comboIndexToDeviceIndex(playbackComboIndex, false);
-    try {
-        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
-
-        // macOS: 先通过 CoreAudio API 设置系统默认输出设备
-#ifdef Q_OS_MACOS
-        pjsua2::AudioDevInfoVector2 devs = adm.enumDev2();
-        if (pbPjsipIdx >= 0 && static_cast<unsigned>(pbPjsipIdx) < devs.size()) {
-            QString deviceName = QString::fromStdString(devs[pbPjsipIdx].name);
-            setMacOSDefaultOutputDevice(deviceName);
-        }
-#endif
-
-        // 更新内部状态
-        m_currentCaptureDevice = capPjsipIdx;
-        m_currentPlaybackDevice = pbPjsipIdx;
-
-        // 单次调用同时设置采集+播放，避免声卡重复切换
-        pj_status_t status = pjsua_set_snd_dev(capPjsipIdx, pbPjsipIdx);
-        if (status != PJ_SUCCESS) {
-            LOG_WARNING("pjsua_set_snd_dev: " + QString::number(status));
-        }
-
-        emit currentDeviceChanged();
-        LOG_INFO("Sound devices set - Capture: " + QString::number(capPjsipIdx)
-                 + ", Playback: " + QString::number(pbPjsipIdx));
-    } catch (const pjsua2::Error& err) {
-        LOG_ERROR("Failed to set sound devices: " + QString::fromStdString(err.reason));
-    }
+    applySoundDevices(comboIndexToDeviceIndex(captureComboIndex, true),
+                      comboIndexToDeviceIndex(playbackComboIndex, false));
+    emit currentDeviceChanged();
 }
 
 void AudioDeviceManager::setSpeakerMute(bool mute)
@@ -412,8 +312,12 @@ void AudioDeviceManager::setEchoCancellation(bool enabled)
 
         // 通过 pjsua API 设置回声消除
         // tail_ms=0 表示禁用，200ms 是默认值
+        // 必须带 PJMEDIA_ECHO_USE_SW_ECHO：options 为 0 时 macOS 会改用系统 VoiceProcessingIO，
+        // 导致其他应用音量被压低（与 SipEndpoint 初始化时的 ecOptions 保持一致）
         unsigned tail_ms = enabled ? 200 : 0;
-        pj_status_t status = pjsua_set_ec(tail_ms, 0);
+        pj_status_t status = pjsua_set_ec(tail_ms, PJMEDIA_ECHO_USE_SW_ECHO
+                                                 | PJMEDIA_ECHO_USE_NOISE_SUPPRESSOR
+                                                 | PJMEDIA_ECHO_USE_GAIN_CONTROLLER);
         if (status != PJ_SUCCESS) {
             LOG_ERROR("Failed to set echo cancellation: " + QString::number(status));
         } else {
@@ -462,8 +366,10 @@ void AudioDeviceManager::updateLevels()
         }
 
         // 只在声卡已激活时查询电平（通话中）
-        // 不主动打开声卡，避免影响其他音频应用
+        // 不主动打开声卡，避免影响其他音频应用；空闲时采集电平由麦克风测试提供
         if (!pjsua_snd_is_active()) {
+            if (!m_micSource)
+                setCaptureLevel(0);
             return;
         }
 
@@ -497,14 +403,115 @@ void AudioDeviceManager::updateLevels()
         LOG_WARNING("updateLevels exception: " + QString(e.what()));
     } catch (...) {}
 
-    if (m_captureLevel != captureLevel) {
-        m_captureLevel = captureLevel;
-        emit captureLevelChanged();
-    }
+    setCaptureLevel(captureLevel);
     if (m_playbackLevel != playbackLevel) {
         m_playbackLevel = playbackLevel;
         emit playbackLevelChanged();
     }
+}
+
+void AudioDeviceManager::setCaptureLevel(int level)
+{
+    if (m_captureLevel != level) {
+        m_captureLevel = level;
+        emit captureLevelChanged();
+    }
+}
+
+// ─── 麦克风测试（未通话时用 Qt Multimedia 直接采集所选麦克风）──────────────────
+// 不经过 PJSIP：只打开输入设备、不打开扬声器，也不涉及 VoiceProcessingIO，
+// 因此不会压低其他应用的音量
+
+void AudioDeviceManager::startMicTest()
+{
+    m_micTestWanted = true;
+    if (m_micSource || CallManager::instance().hasActiveCall())
+        return;  // 已在测试 / 通话中由 PJSIP 提供电平
+
+    // 按设备名找到对应的 Qt 输入设备，找不到则用系统默认输入
+    QString targetName;
+    try {
+        pjsua2::AudioDevInfoVector2 devs = pjsua2::Endpoint::instance().audDevManager().enumDev2();
+        if (m_currentCaptureDevice >= 0 && m_currentCaptureDevice < static_cast<int>(devs.size()))
+            targetName = QString::fromStdString(devs[m_currentCaptureDevice].name);
+    } catch (...) {}
+
+    QAudioDevice device = QMediaDevices::defaultAudioInput();
+    for (const QAudioDevice& d : QMediaDevices::audioInputs()) {
+        if (d.description() == targetName) {
+            device = d;
+            break;
+        }
+    }
+    if (device.isNull()) {
+        LOG_WARNING("Mic test: no audio input device");
+        return;
+    }
+
+    QAudioFormat format;
+    format.setSampleRate(16000);
+    format.setChannelCount(1);
+    format.setSampleFormat(QAudioFormat::Int16);
+    if (!device.isFormatSupported(format))
+        format = device.preferredFormat();
+
+    m_micSource = new QAudioSource(device, format, this);
+    m_micSource->setBufferSize(format.bytesForDuration(100 * 1000));
+    m_micIO = m_micSource->start();
+    if (!m_micIO) {
+        LOG_WARNING("Mic test: failed to start capture on " + device.description());
+        delete m_micSource;
+        m_micSource = nullptr;
+        return;
+    }
+    connect(m_micIO, &QIODevice::readyRead, this, &AudioDeviceManager::onMicDataReady);
+    LOG_INFO("Mic test started on: " + device.description());
+}
+
+void AudioDeviceManager::stopMicTest()
+{
+    m_micTestWanted = false;
+    if (!m_micSource)
+        return;
+    m_micSource->stop();
+    m_micSource->deleteLater();
+    m_micSource = nullptr;
+    m_micIO = nullptr;
+    setCaptureLevel(0);
+    LOG_INFO("Mic test stopped");
+}
+
+void AudioDeviceManager::onMicDataReady()
+{
+    if (!m_micIO || !m_micSource)
+        return;
+    const QByteArray data = m_micIO->readAll();
+    const QAudioFormat fmt = m_micSource->format();
+    const int bytesPerSample = fmt.bytesPerSample();
+    if (data.isEmpty() || bytesPerSample <= 0)
+        return;
+
+    // 取本批数据的峰值（归一化到 0~1）
+    float peak = 0.0f;
+    const int count = data.size() / bytesPerSample;
+    const char* ptr = data.constData();
+    for (int i = 0; i < count; ++i, ptr += bytesPerSample) {
+        float v = 0.0f;
+        switch (fmt.sampleFormat()) {
+        case QAudioFormat::Int16: v = qFromLittleEndian<qint16>(ptr) / 32768.0f; break;
+        case QAudioFormat::Int32: v = qFromLittleEndian<qint32>(ptr) / 2147483648.0f; break;
+        case QAudioFormat::Float: v = qFromLittleEndian<float>(ptr); break;
+        case QAudioFormat::UInt8: v = (static_cast<quint8>(*ptr) - 128) / 128.0f; break;
+        default: break;
+        }
+        peak = qMax(peak, std::fabs(v));
+    }
+
+    // 按分贝映射到 0-100（-60dB → 0，0dB → 100），说话时电平变化更直观
+    const float db = peak > 0.0f ? 20.0f * std::log10(peak) : -60.0f;
+    const int level = qBound(0, int((db + 60.0f) / 60.0f * 100.0f), 100);
+    // 快起慢落，避免电平表闪烁
+    setCaptureLevel(level >= m_captureLevel ? level : qMax(level, m_captureLevel - 6));
 }
 
 // ─── 铃声预览（通过 PJSIP conference bridge 路由到选定设备）───────────────────

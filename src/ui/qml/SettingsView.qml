@@ -512,12 +512,35 @@ Item {
                         title: "Accounts"
 
                         actions: [
-                            PrimaryButton {
-                                text: addForm.visible && editingAccountId === "" ? "Close" : "Add Account"
-                                icon.source: addForm.visible && editingAccountId === "" ? "" : "qrc:/icons/add.svg"
-                                icon.width: 16
-                                icon.height: 16
+                            // 圆形 + 按钮（与联系人页一致）；表单打开时旋转成 × 用于关闭
+                            AbstractButton {
+                                id: addAccountButton
+                                readonly property bool closing: addForm.visible && editingAccountId === ""
+                                implicitWidth: 34
+                                implicitHeight: 34
+                                hoverEnabled: true
                                 enabled: addForm.visible || accountManager.count < accountManager.maxAccounts
+                                HoverHandler { cursorShape: addAccountButton.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+
+                                background: Rectangle {
+                                    radius: width / 2
+                                    color: addAccountButton.pressed ? Theme.accentPressed : Theme.accent
+                                    opacity: addAccountButton.enabled ? 1 : 0.4
+                                    scale: addAccountButton.pressed ? 0.94 : 1
+                                    Behavior on scale { NumberAnimation { duration: 90 } }
+                                }
+                                contentItem: Item {
+                                    Image {
+                                        anchors.centerIn: parent
+                                        width: 16
+                                        height: 16
+                                        sourceSize: Qt.size(16, 16)
+                                        source: "qrc:/icons/add_white.svg"
+                                        rotation: addAccountButton.closing ? 45 : 0
+                                        Behavior on rotation { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                    }
+                                }
+
                                 onClicked: {
                                     if (addForm.visible && editingAccountId === "") {
                                         addForm.visible = false
@@ -897,7 +920,7 @@ Item {
                         }
                         SettingsRow {
                             title: "Input level"
-                            description: "Live microphone level"
+                            description: "Speak to test your microphone"
                             // 分段式电平表
                             Row {
                                 spacing: 3
@@ -1298,5 +1321,11 @@ Item {
 
     Component.onDestruction: {
         audioDeviceManager.stopLevelMonitor()
+        audioDeviceManager.stopMicTest()
     }
+
+    // 麦克风测试：仅在 Audio 分区可见时采集麦克风，离开即释放
+    readonly property bool micTestActive: visible && currentSection === 1
+    onMicTestActiveChanged: micTestActive ? audioDeviceManager.startMicTest()
+                                          : audioDeviceManager.stopMicTest()
 }

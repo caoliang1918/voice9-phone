@@ -32,7 +32,9 @@ public:
         AnsweredRole,
         AccountRole,
         DateGroupRole,
-        TimeTextRole
+        TimeTextRole,
+        RecordingRole,     // 录音文件 URL（file://，文件不存在时为空）
+        HasRecordingRole
     };
 
     explicit CallHistoryModel(QObject* parent = nullptr);
@@ -63,6 +65,16 @@ public:
      */
     Q_INVOKABLE void remove(int row);
 
+    /**
+     * @brief 与指定号码的最近通话（不受筛选/搜索影响），供联系人详情展示
+     */
+    Q_INVOKABLE QVariantList recentCalls(const QString& number, int limit = 5) const;
+
+    /**
+     * @brief 在 Finder 中显示录音文件
+     */
+    Q_INVOKABLE void revealRecording(int row) const;
+
 signals:
     void filterChanged();
     void searchTextChanged();
@@ -70,6 +82,11 @@ signals:
 
 private:
     bool matches(const CallHistoryEntry& entry) const;
+    /**
+     * @brief 记录对应的录音文件：优先用记录中保存的路径；旧记录（无路径）按
+     *        录音文件名中的时间与双方号码在当天录音目录中匹配
+     */
+    QString resolveRecording(const CallHistoryEntry& entry) const;
     void rebuild();
 
     QList<CallHistoryEntry> m_entries;

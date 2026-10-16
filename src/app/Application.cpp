@@ -4,6 +4,8 @@
 #include "utils/Logger.h"
 #include "utils/StorageManager.h"
 #include "ui/models/CallHistoryModel.h"
+
+#include <QSortFilterProxyModel>
 #include "ui/models/ContactsModel.h"
 
 #include <QQmlContext>
@@ -106,6 +108,19 @@ void Application::registerQmlTypes(QQmlApplicationEngine& engine)
 
     auto* contactsModel = new ContactsModel(this);
     engine.rootContext()->setContextProperty("contactsModel", contactsModel);
+
+    // 联系人页使用的排序 + 搜索代理（按首字母分组排序，名称/号码模糊匹配）；
+    // 拨号页/通话记录的姓名匹配仍直接使用未过滤的 contactsModel
+    auto* contactsProxy = new QSortFilterProxyModel(this);
+    contactsProxy->setSourceModel(contactsModel);
+    contactsProxy->setSortRole(ContactsModel::SortKeyRole);
+    contactsProxy->setSortLocaleAware(false);  // 按字符编码排序，保证 "#" 组在最后
+    contactsProxy->setSortCaseSensitivity(Qt::CaseInsensitive);
+    contactsProxy->setFilterRole(ContactsModel::SearchRole);
+    contactsProxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
+    contactsProxy->setDynamicSortFilter(true);
+    contactsProxy->sort(0);
+    engine.rootContext()->setContextProperty("contactsProxy", contactsProxy);
 
     // 连接 CallManager 信号到模型更新
     QObject::connect(&CallManager::instance(), &CallManager::callHistoryChanged, [historyModel]() {
