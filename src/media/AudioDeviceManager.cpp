@@ -1,4 +1,5 @@
 #include "AudioDeviceManager.h"
+#include "sip/SipEndpoint.h"
 #include "utils/Logger.h"
 #include "sip/pjsua2_compat.h"
 
@@ -448,6 +449,14 @@ void AudioDeviceManager::updateLevels()
     int playbackLevel = 0;
 
     try {
+        // 必须在 PJSIP 端点存活且运行中时才访问，
+        // 静态单例析构顺序不确定：SipEndpoint 可能先于本对象析构，
+        // 此时 libDestroy() 已释放所有内部对象，
+        // getCaptureDevMedia()/getPlaybackDevMedia() 内部调用 pj_grp_lock_acquire
+        // 会因 group lock 已被销毁而 SIGSEGV（无法被 try-catch 捕获）
+        if (!SipEndpoint::instance().isInitialized()) {
+            return;
+        }
         if (pjsua_get_state() < PJSUA_STATE_RUNNING) {
             return;
         }
@@ -461,6 +470,9 @@ void AudioDeviceManager::updateLevels()
         pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
 
         // 查询 conference bridge 端口电平
+        // PJSIP 2.17 CoreAudio 后端在设备瞬态切换时可能返回无效媒体对象，
+        // getPortId() 内部 pj_grp_lock_acquire 访问空指针会 SIGSEGV，
+        // 因此用 C API pjsua_conf_get_signal_level 直接查（它内部有槽位校验）
         try {
             pjsua2::AudioMedia& capMedia = adm.getCaptureDevMedia();
             int capSlot = capMedia.getPortId();
