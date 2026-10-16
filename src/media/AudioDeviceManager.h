@@ -83,7 +83,7 @@ public:
     int playbackLevel() const { return m_playbackLevel; }
 
     bool echoCancellation() const { return m_echoCancellation; }
-    void setEchoCancellation(bool enabled);
+    Q_INVOKABLE void setEchoCancellation(bool enabled);
 
     /**
      * @brief 设置当前使用的音频采集设备
@@ -99,6 +99,13 @@ public:
      * @brief 设置铃声播放设备
      */
     Q_INVOKABLE void setRingerDevice(int index);
+
+    /**
+     * @brief 同时设置采集和播放设备（单次 pjsua_set_snd_dev 调用，避免声卡重复切换）
+     * @param captureComboIndex 采集设备 ComboBox 索引
+     * @param playbackComboIndex 播放设备 ComboBox 索引
+     */
+    Q_INVOKABLE void setSoundDevices(int captureComboIndex, int playbackComboIndex);
 
     /**
      * @brief 设置扬声器静音

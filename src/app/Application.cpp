@@ -66,18 +66,18 @@ bool Application::initialize()
     AudioDeviceManager::instance().initialize();
     VideoDeviceManager::instance().initialize();
 
-    // 6. 建立信号连接
-    setupConnections();
-
-    // 7. 启动本地 HTTP API 服务（外部接口触发 SIP 注册/查询状态）
+    // 6. 启动本地 HTTP API 服务（外部接口触发 SIP 注册/查询状态）
     m_apiServer = std::make_unique<ApiServer>(this, this);
     if (!m_apiServer->listen(kApiServerPort)) {
         LOG_WARNING("API server not started, port " + QString::number(kApiServerPort) +
                     " may be occupied");
     }
 
-    // 8. 初始化系统托盘管理器
+    // 7. 初始化系统托盘管理器
     m_trayManager = std::make_unique<TrayManager>(this);
+
+    // 8. 建立信号连接（必须在所有组件初始化之后）
+    setupConnections();
 
     m_initialized = true;
     LOG_INFO("Application initialized successfully");

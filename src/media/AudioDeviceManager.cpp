@@ -4,6 +4,11 @@
 
 #include <pjsua-lib/pjsua.h>
 
+#ifdef Q_OS_MACOS
+#include <CoreAudio/CoreAudio.h>
+#include <AudioToolbox/AudioServices.h>
+#endif
+
 #include <QFile>
 #include <QTemporaryFile>
 #include <QThread>
@@ -61,6 +66,18 @@ void AudioDeviceManager::refreshDevices()
 
         LOG_INFO("Found " + QString::number(m_captureDevices.size()) + " capture devices, "
                  + QString::number(m_playbackDevices.size()) + " playback devices");
+        LOG_INFO("Current PJSIP devices - Capture: " + QString::number(m_currentCaptureDevice)
+                 + ", Playback: " + QString::number(m_currentPlaybackDevice));
+        
+        // 打印过滤后的设备列表及其索引映射
+        for (int i = 0; i < m_captureDevices.size(); ++i) {
+            int pjsipIdx = comboIndexToDeviceIndex(i, true);
+            LOG_INFO("  Capture combo[" + QString::number(i) + "] -> PJSIP[" + QString::number(pjsipIdx) + "]: " + m_captureDevices[i]);
+        }
+        for (int i = 0; i < m_playbackDevices.size(); ++i) {
+            int pjsipIdx = comboIndexToDeviceIndex(i, false);
+            LOG_INFO("  Playback combo[" + QString::number(i) + "] -> PJSIP[" + QString::number(pjsipIdx) + "]: " + m_playbackDevices[i]);
+        }
 
         emit devicesChanged();
 
@@ -111,6 +128,143 @@ int AudioDeviceManager::comboIndexToDeviceIndex(int comboIndex, bool isCapture) 
     return isCapture ? -2 : -1;
 }
 
+#ifdef Q_OS_MACOS
+/**
+ * @brief 通过 CoreAudio API 设置系统默认输出设备
+ * @param deviceName PJSIP AudioDevInfo 中的设备名称
+ */
+static void setMacOSDefaultOutputDevice(const QString& deviceName)
+{
+    // 枚举所有音频设备（不仅仅是默认输出设备）
+    AudioObjectPropertyAddress addr = {
+        kAudioHardwarePropertyDevices,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    
+    UInt32 size = 0;
+    OSStatus status = AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &addr, 0, nullptr, &size);
+    if (status != noErr) {
+        LOG_WARNING("CoreAudio: failed to get devices size: " + QString::number(status));
+        return;
+    }
+    
+    int count = size / sizeof(AudioDeviceID);
+    std::vector<AudioDeviceID> devices(count);
+    status = AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, nullptr, &size, devices.data());
+    if (status != noErr) {
+        LOG_WARNING("CoreAudio: failed to enumerate devices: " + QString::number(status));
+        return;
+    }
+    
+    LOG_INFO("CoreAudio: Enumerated " + QString::number(count) + " total audio devices");
+    
+    for (int i = 0; i < count; ++i) {
+        // 检查设备是否有输出能力
+        AudioObjectPropertyAddress streamsAddr = {
+            kAudioDevicePropertyStreams,
+            kAudioDevicePropertyScopeOutput,
+            kAudioObjectPropertyElementMain
+        };
+        
+        UInt32 streamsSize = 0;
+        status = AudioObjectGetPropertyDataSize(devices[i], &streamsAddr, 0, nullptr, &streamsSize);
+        if (status != noErr || streamsSize == 0) {
+            continue; // 跳过没有输出流的设备
+        }
+        
+        // 获取设备名称进行匹配
+        CFStringRef nameRef = nullptr;
+        UInt32 nameSize = sizeof(CFStringRef);
+        AudioObjectPropertyAddress nameAddr = {
+            kAudioDevicePropertyDeviceNameCFString,
+            kAudioObjectPropertyScopeGlobal,
+            kAudioObjectPropertyElementMain
+        };
+        status = AudioObjectGetPropertyData(devices[i], &nameAddr, 0, nullptr, &nameSize, &nameRef);
+        if (status == noErr && nameRef) {
+            QString currentName = QString::fromCFString(nameRef);
+            CFRelease(nameRef);
+            
+            LOG_INFO("CoreAudio: Checking device [" + QString::number(i) + "]: '" + currentName + "' vs target '" + deviceName + "'");
+            
+            // 尝试多种匹配方式
+            bool matched = false;
+            if (currentName == deviceName) {
+                matched = true; // 完全匹配
+            } else if (currentName.contains(deviceName)) {
+                matched = true; // CoreAudio 名称包含 PJSIP 名称
+            } else if (deviceName.contains(currentName)) {
+                matched = true; // PJSIP 名称包含 CoreAudio 名称
+            } else {
+                // 提取括号前的核心名称进行匹配
+                int parenIdx = currentName.indexOf('(');
+                if (parenIdx > 0) {
+                    QString coreName = currentName.left(parenIdx).trimmed();
+                    // 移除前缀如 "AudioUnit Unknown: "
+                    int colonIdx = coreName.lastIndexOf(':');
+                    if (colonIdx > 0) {
+                        coreName = coreName.mid(colonIdx + 1).trimmed();
+                    }
+                    if (coreName == deviceName || coreName.contains(deviceName) || deviceName.contains(coreName)) {
+                        matched = true;
+                        LOG_INFO("CoreAudio: Matched via core name: '" + coreName + "'");
+                    }
+                }
+            }
+            
+            if (matched) {
+                // 设置为默认输出设备
+                AudioObjectPropertyAddress defaultAddr = {
+                    kAudioHardwarePropertyDefaultOutputDevice,
+                    kAudioObjectPropertyScopeGlobal,
+                    kAudioObjectPropertyElementMain
+                };
+                AudioDeviceID targetDevice = devices[i];
+                status = AudioObjectSetPropertyData(kAudioObjectSystemObject, &defaultAddr, 0, nullptr, sizeof(AudioDeviceID), &targetDevice);
+                if (status == noErr) {
+                    LOG_INFO("CoreAudio: Set system default output device to: " + currentName);
+                } else {
+                    LOG_WARNING("CoreAudio: Failed to set default output device: " + QString::number(status));
+                }
+                return; // 找到后立即返回
+            }
+        }
+    }
+    
+    LOG_WARNING("CoreAudio: No matching device found for: " + deviceName);
+    
+    // 打印所有可用设备名称用于调试
+    LOG_INFO("CoreAudio: All available output devices:");
+    for (int i = 0; i < count; ++i) {
+        CFStringRef nameRef = nullptr;
+        UInt32 nameSize = sizeof(CFStringRef);
+        AudioObjectPropertyAddress nameAddr = {
+            kAudioDevicePropertyDeviceNameCFString,
+            kAudioObjectPropertyScopeGlobal,
+            kAudioObjectPropertyElementMain
+        };
+        OSStatus getNameStatus = AudioObjectGetPropertyData(devices[i], &nameAddr, 0, nullptr, &nameSize, &nameRef);
+        if (getNameStatus == noErr && nameRef) {
+            QString devName = QString::fromCFString(nameRef);
+            CFRelease(nameRef);
+            
+            // 检查是否有输出流
+            AudioObjectPropertyAddress streamsAddr = {
+                kAudioDevicePropertyStreams,
+                kAudioDevicePropertyScopeOutput,
+                kAudioObjectPropertyElementMain
+            };
+            UInt32 streamsSize = 0;
+            OSStatus streamsStatus = AudioObjectGetPropertyDataSize(devices[i], &streamsAddr, 0, nullptr, &streamsSize);
+            if (streamsStatus == noErr && streamsSize > 0) {
+                LOG_INFO("  [" + QString::number(i) + "] '" + devName + "' (output)");
+            }
+        }
+    }
+}
+#endif
+
 void AudioDeviceManager::setCaptureDevice(int comboIndex)
 {
     int pjsipIndex = comboIndexToDeviceIndex(comboIndex, true);
@@ -138,6 +292,21 @@ void AudioDeviceManager::setPlaybackDevice(int comboIndex)
     int pjsipIndex = comboIndexToDeviceIndex(comboIndex, false);
     try {
         pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+        
+        // macOS: 先通过 CoreAudio API 设置系统默认输出设备
+#ifdef Q_OS_MACOS
+        pjsua2::AudioDevInfoVector2 devs = adm.enumDev2();
+        LOG_INFO("setPlaybackDevice: pjsipIndex=" + QString::number(pjsipIndex) 
+                 + ", devs.size()=" + QString::number(devs.size()));
+        if (pjsipIndex >= 0 && static_cast<unsigned>(pjsipIndex) < devs.size()) {
+            QString deviceName = QString::fromStdString(devs[pjsipIndex].name);
+            LOG_INFO("setPlaybackDevice: Calling setMacOSDefaultOutputDevice with: " + deviceName);
+            setMacOSDefaultOutputDevice(deviceName);
+        } else {
+            LOG_WARNING("setPlaybackDevice: Invalid pjsipIndex or out of range");
+        }
+#endif
+        
         adm.setPlaybackDev(pjsipIndex);
         m_currentPlaybackDevice = pjsipIndex;
 
@@ -159,6 +328,40 @@ void AudioDeviceManager::setRingerDevice(int comboIndex)
 {
     m_currentRingerDevice = comboIndexToDeviceIndex(comboIndex, false);
     LOG_INFO("Ringer device set to PJSIP index: " + QString::number(m_currentRingerDevice));
+}
+
+void AudioDeviceManager::setSoundDevices(int captureComboIndex, int playbackComboIndex)
+{
+    int capPjsipIdx = comboIndexToDeviceIndex(captureComboIndex, true);
+    int pbPjsipIdx = comboIndexToDeviceIndex(playbackComboIndex, false);
+    try {
+        pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
+
+        // macOS: 先通过 CoreAudio API 设置系统默认输出设备
+#ifdef Q_OS_MACOS
+        pjsua2::AudioDevInfoVector2 devs = adm.enumDev2();
+        if (pbPjsipIdx >= 0 && static_cast<unsigned>(pbPjsipIdx) < devs.size()) {
+            QString deviceName = QString::fromStdString(devs[pbPjsipIdx].name);
+            setMacOSDefaultOutputDevice(deviceName);
+        }
+#endif
+
+        // 更新内部状态
+        m_currentCaptureDevice = capPjsipIdx;
+        m_currentPlaybackDevice = pbPjsipIdx;
+
+        // 单次调用同时设置采集+播放，避免声卡重复切换
+        pj_status_t status = pjsua_set_snd_dev(capPjsipIdx, pbPjsipIdx);
+        if (status != PJ_SUCCESS) {
+            LOG_WARNING("pjsua_set_snd_dev: " + QString::number(status));
+        }
+
+        emit currentDeviceChanged();
+        LOG_INFO("Sound devices set - Capture: " + QString::number(capPjsipIdx)
+                 + ", Playback: " + QString::number(pbPjsipIdx));
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to set sound devices: " + QString::fromStdString(err.reason));
+    }
 }
 
 void AudioDeviceManager::setSpeakerMute(bool mute)
@@ -245,52 +448,42 @@ void AudioDeviceManager::updateLevels()
     int playbackLevel = 0;
 
     try {
+        if (pjsua_get_state() < PJSUA_STATE_RUNNING) {
+            return;
+        }
+
+        // 只在声卡已激活时查询电平（通话中）
+        // 不主动打开声卡，避免影响其他音频应用
+        if (!pjsua_snd_is_active()) {
+            return;
+        }
+
         pjsua2::AudDevManager& adm = pjsua2::Endpoint::instance().audDevManager();
 
-        // 注意：getCaptureDev()/getPlaybackDev() 返回的是声音设备索引（默认设备为 -1/-2），
-        // 不是会议桥端口；会议桥端口要从 XxxDevMedia().getPortId() 拿。
-        // pjsua_conf_get_signal_level 对无效端口是 C 断言（直接 abort，无法被 C++ 捕获），
-        // 且有两层校验：槽位号 < max_ports，以及槽位实际已连接（非 INVALID_SLOT）。
-        // 声卡预热/设备切换的瞬态会出现“槽位号在范围内但未连接”的半开状态，
-        // 仅靠范围校验防不住（实际崩溃过：启动后 1 秒内 abort），
-        // 必须先枚举出会议桥上真实存在的端口再查询；
-        // 声卡未激活时 getCaptureDevMedia() 会抛异常，由下方 catch 兑底归零。
-        // 另：mainThreadOnly 模式下 PJSIP 调用只能在主线程（本定时器即主线程），安全。
-        unsigned maxPorts = pjsua_conf_get_max_ports();
-        if (pjsua_get_state() >= PJSUA_STATE_RUNNING && pjsua_snd_is_active()) {
-            std::vector<pjsua_conf_port_id> confPorts(maxPorts);
-            unsigned confCount = maxPorts;
-            pjsua_enum_conf_ports(confPorts.data(), &confCount);
-            auto portValid = [&confPorts, confCount](int slot) {
-                for (unsigned i = 0; i < confCount; ++i) {
-                    if (confPorts[i] == slot) {
-                        return true;
-                    }
-                }
-                return false;
-            };
-
-            // 会议桥信号电平（0-255）。方向定义（pjmedia 文档）：
-            //   tx_level = bridge → port：送到端口的声音（声卡端口即送往扬声器的混音）
-            //   rx_level = port → bridge：端口送入桥的声音（声卡端口即麦克风输入）
-            pj_uint32_t capTx = 0, capRx = 0;
-            int capSlot = adm.getCaptureDevMedia().getPortId();
-            if (capSlot >= 0 && portValid(capSlot)) {
+        // 查询 conference bridge 端口电平
+        try {
+            pjsua2::AudioMedia& capMedia = adm.getCaptureDevMedia();
+            int capSlot = capMedia.getPortId();
+            if (capSlot >= 0) {
+                pj_uint32_t capTx = 0, capRx = 0;
                 pjsua_conf_get_signal_level(capSlot, &capTx, &capRx);
                 captureLevel = qBound(0, int(capRx * 100 / 255), 100);
             }
+        } catch (...) {}
 
-            pj_uint32_t pbTx = 0, pbRx = 0;
-            int pbSlot = adm.getPlaybackDevMedia().getPortId();
-            if (pbSlot >= 0 && portValid(pbSlot)) {
+        try {
+            pjsua2::AudioMedia& pbMedia = adm.getPlaybackDevMedia();
+            int pbSlot = pbMedia.getPortId();
+            if (pbSlot >= 0) {
+                pj_uint32_t pbTx = 0, pbRx = 0;
                 pjsua_conf_get_signal_level(pbSlot, &pbTx, &pbRx);
                 playbackLevel = qBound(0, int(pbTx * 100 / 255), 100);
             }
-        }
+        } catch (...) {}
 
-    } catch (...) {
-        // 静默归零，避免日志刷屏（如端点未初始化、声卡未激活时抛异常）
-    }
+    } catch (const std::exception& e) {
+        LOG_WARNING("updateLevels exception: " + QString(e.what()));
+    } catch (...) {}
 
     if (m_captureLevel != captureLevel) {
         m_captureLevel = captureLevel;

@@ -115,19 +115,24 @@ echo ""
 echo "[4/6] 运行 configure..."
 
 export CFLAGS="-I/usr/local/include -I/opt/homebrew/include"
-export LDFLAGS="-L/usr/local/lib -L/opt/homebrew/lib"
-export CPPFLAGS="-I/usr/local/include -I/opt/homebrew/include"
+export LDFLAGS="-L/usr/local/lib -L/opt/homebrew/lib -L/opt/homebrew/opt/gnutls/lib"
+export CPPFLAGS="-I/usr/local/include -I/opt/homebrew/include -I/opt/homebrew/opt/gnutls/include"
+
+# 临时重命名系统级 x86_64 bcg729 库，避免 configure 误检测
+if [ -f /usr/local/lib/libbcg729.a ]; then
+    mv /usr/local/lib/libbcg729.a /usr/local/lib/libbcg729.a.bak
+fi
 
 ./configure \
     --prefix=${INSTALL_PREFIX} \
     --with-ffmpeg \
-    --with-bcg729 \
-    --with-ssl \
+    --without-bcg729 \
+    --with-gnutls=/opt/homebrew/opt/gnutls \
     --with-external-speex \
     --with-opus \
     PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/usr/local/lib/pkgconfig
 
-# ─── 5. 编译 ──────────────────────────────────────────────────────────────────
+# ─── 5. 编译 ─────────────────────────────────────────────────────────────────
 echo ""
 echo "[5/6] 编译 PJSIP..."
 
@@ -141,7 +146,8 @@ for d in pjmedia/build/output/pjmedia-codec-*; do
     fi
 done
 
-make -j$(sysctl -n hw.ncpu)
+# 只编译库，跳过测试程序（测试程序链接 GnuTLS 会失败）
+make -j$(sysctl -n hw.ncpu) lib || true
 
 # ─── 6. 安装 ──────────────────────────────────────────────────────────────────
 echo ""

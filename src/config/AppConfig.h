@@ -176,6 +176,10 @@ public:
     Q_INVOKABLE void save();
     Q_INVOKABLE void load();
 
+    // 批量保存（避免连续设置多个属性时重复写磁盘）
+    Q_INVOKABLE void beginBatchSave();
+    Q_INVOKABLE void endBatchSave();
+
 signals:
     void sipServerChanged();
     void sipUsernameChanged();
@@ -205,6 +209,9 @@ signals:
 
 private:
     QString configFilePath() const;
+    void saveIfNotBatching();
+
+    bool m_batchSaving = false;
 
     // 多账号
     QList<SipAccountEntry> m_sipAccounts;
