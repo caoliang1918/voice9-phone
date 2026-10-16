@@ -2,12 +2,19 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import Voice9Phone
 
 Rectangle {
     id: statusBar
-    color: "#FFFFFF"
-    border.color: "#E8ECF0"
-    border.width: 1
+    color: Theme.contentBg
+
+    // 底部分隔线
+    Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: 1
+        color: Theme.divider
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -25,9 +32,9 @@ Rectangle {
                 height: 10
                 radius: 5
                 color: {
-                    if (accountManager.defaultAccountRegState === 2) return "#2ECC71"
-                    if (accountManager.defaultAccountRegState === 3) return "#E74C3C"
-                    return "#95A5A6"
+                    if (accountManager.defaultAccountRegState === 2) return Theme.success
+                    if (accountManager.defaultAccountRegState === 3) return Theme.danger
+                    return Theme.textMuted
                 }
 
                 // Windows 上 color 绑定变化不触发立即重绘，用 Behavior 强制刷新
@@ -40,14 +47,14 @@ Rectangle {
                 visible: accountManager.count === 0
                 text: "Not configured"
                 font.pixelSize: 13
-                color: "#78848D"
+                color: Theme.textSecondary
             }
 
             // 轻量账号切换器
             Item {
                 id: accountSwitcher
                 visible: accountManager.count > 0
-                implicitWidth: currentLabel.implicitWidth + 6
+                implicitWidth: switcherRow.implicitWidth + 16
                 implicitHeight: 30
 
                 // 版本号：accountInfoChanged 时递增，强制菜单重建以刷新 displayName
@@ -67,9 +74,19 @@ Rectangle {
                     return 0
                 }
 
-                RowLayout {
+                // 悬停胶囊底
+                Rectangle {
                     anchors.fill: parent
-                    spacing: 4
+                    radius: 8
+                    color: switcherArea.containsMouse ? Theme.cardHover : "transparent"
+
+                    Behavior on color { ColorAnimation { duration: 100 } }
+                }
+
+                RowLayout {
+                    id: switcherRow
+                    anchors.centerIn: parent
+                    spacing: 6
 
                     Label {
                         id: currentLabel
@@ -79,7 +96,16 @@ Rectangle {
                               : ""
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
-                        color: "#2C3E50"
+                        color: Theme.textPrimary
+                    }
+
+                    // 下拉箭头
+                    Image {
+                        Layout.alignment: Qt.AlignVCenter
+                        width: 14
+                        height: 14
+                        sourceSize: Qt.size(14, 14)
+                        source: "qrc:/icons/chevron_down.svg"
                     }
                 }
 
@@ -102,6 +128,7 @@ Rectangle {
                 }
 
                 MouseArea {
+                    id: switcherArea
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
@@ -110,16 +137,17 @@ Rectangle {
 
                 Menu {
                     id: accountMenu
-                    y: parent.height
+                    y: parent.height + 4
+                    Material.background: Theme.card
                     width: {
                         var w = 0
                         for (var i = 0; i < accountManager.count; ++i) {
                             w = Math.max(w, accountSwitcher.displayNameAt(i).length)
                         }
-                        return Math.min(128, Math.max(90, w * 10 + 40))
+                        return Math.min(160, Math.max(110, w * 10 + 48))
                     }
-                    topPadding: 2
-                    bottomPadding: 2
+                    topPadding: 4
+                    bottomPadding: 4
 
                     // 版本号变化时重建菜单内容，确保 displayName 是最新的
                     // 用数组 model：_version 变化时数组引用改变，强制 Repeater 重建
@@ -133,21 +161,22 @@ Rectangle {
                             implicitHeight: 34
                             topPadding: 0
                             bottomPadding: 0
-                            leftPadding: 12
+                            leftPadding: 14
                             rightPadding: 12
                             background: Rectangle {
                                 color: index === accountSwitcher.defaultIndex()
-                                       ? "#E3EDF8"
-                                       : (parent.hovered ? "#F0F3F5" : "transparent")
-                                radius: 4
+                                       ? Theme.accentSoft
+                                       : (parent.hovered ? Theme.cardHover : "transparent")
+                                radius: 6
                                 Rectangle {
                                     visible: index === accountSwitcher.defaultIndex()
                                     width: 3
-                                    height: parent.height - 8
+                                    height: parent.height - 10
                                     radius: 1.5
                                     anchors.left: parent.left
+                                    anchors.leftMargin: 3
                                     anchors.verticalCenter: parent.verticalCenter
-                                    color: "#14B8A6"
+                                    color: Theme.accent
                                 }
                             }
                             onClicked: {
@@ -170,7 +199,7 @@ Rectangle {
             text: callManager.callStateText
             font.pixelSize: 12
             font.weight: Font.DemiBold
-            color: callManager.hasActiveCall ? "#E74C3C" : "#78848D"
+            color: callManager.hasActiveCall ? Theme.danger : Theme.textSecondary
             visible: callManager.hasActiveCall
         }
 
@@ -187,7 +216,7 @@ Rectangle {
                 return uri
             }
             font.pixelSize: 12
-            color: "#78848D"
+            color: Theme.textSecondary
         }
     }
 }

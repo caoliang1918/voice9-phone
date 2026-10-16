@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import Voice9Phone
 
 Item {
     id: historyView
@@ -20,7 +21,7 @@ Item {
                 text: "Call History"
                 font.pixelSize: 22
                 font.bold: true
-                color: "#2C3E50"
+                color: Theme.textPrimary
             }
 
             Item { Layout.fillWidth: true }
@@ -29,7 +30,7 @@ Item {
                 text: "Clear All"
                 flat: true
                 visible: historyList.count > 0
-                Material.foreground: "#E74C3C"
+                Material.foreground: Theme.danger
                 font.pixelSize: 13
                 onClicked: callHistoryModel.clear()
             }
@@ -38,7 +39,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             height: 1
-            color: "#DDE2E6"
+            color: Theme.divider
         }
 
         // 通话记录列表
@@ -48,54 +49,51 @@ Item {
             Layout.fillHeight: true
             clip: true
             model: callHistoryModel
-            spacing: 4
+            spacing: 6
+
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
             delegate: Rectangle {
                 width: historyList.width
-                height: 60
-                color: mouseArea.containsMouse ? "#F5F7FA" : "#FFFFFF"
-                radius: 8
-                border.color: "#E8ECF0"
+                height: 64
+                radius: 12
+                color: mouseArea.containsMouse ? Theme.cardHover : Theme.card
                 border.width: 1
+                border.color: Theme.divider
+
+                Behavior on color { ColorAnimation { duration: 100 } }
 
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 16
                     anchors.rightMargin: 16
-                    spacing: 12
+                    spacing: 14
 
-                    // 方向图标（圆形背景）
+                    // 方向图标（浅色语义底 + 对应颜色的来电/去电/未接图标）
                     Rectangle {
-                        Layout.preferredWidth: 36
-                        Layout.preferredHeight: 36
-                        radius: 18
+                        Layout.preferredWidth: 38
+                        Layout.preferredHeight: 38
+                        radius: 19
                         color: {
                             switch (direction) {
-                            case "incoming": return "#E8F8F0"
-                            case "outgoing": return "#EBF5FB"
-                            case "missed":   return "#FDEDEC"
-                            default: return "#F0F0F0"
+                            case "incoming": return Theme.successSoft
+                            case "outgoing": return Theme.accentSoft
+                            case "missed":   return Theme.dangerSoft
+                            default: return Theme.cardHover
                             }
                         }
 
-                        Label {
+                        Image {
                             anchors.centerIn: parent
-                            text: {
+                            width: 18
+                            height: 18
+                            sourceSize: Qt.size(18, 18)
+                            source: {
                                 switch (direction) {
-                                case "incoming": return "\u2193"
-                                case "outgoing": return "\u2191"
-                                case "missed":   return "\u2715"
-                                default: return "?"
-                                }
-                            }
-                            font.pixelSize: 16
-                            font.bold: true
-                            color: {
-                                switch (direction) {
-                                case "incoming": return "#2ECC71"
-                                case "outgoing": return "#14B8A6"
-                                case "missed":   return "#E74C3C"
-                                default: return "#95A5A6"
+                                case "incoming": return "qrc:/icons/call_incoming.svg"
+                                case "outgoing": return "qrc:/icons/call_outgoing.svg"
+                                case "missed":   return "qrc:/icons/call_missed.svg"
+                                default: return "qrc:/icons/phone.svg"
                                 }
                             }
                         }
@@ -104,23 +102,23 @@ Item {
                     // 联系人信息
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: 3
 
                         Label {
                             text: name
                             font.pixelSize: 14
-                            font.bold: true
-                            color: "#2C3E50"
+                            font.weight: Font.DemiBold
+                            color: Theme.textPrimary
                             elide: Text.ElideRight
                         }
 
                         Label {
                             text: {
                                 var dateStr = timestamp.toLocaleString(Qt.locale(), "MM-dd hh:mm")
-                                return number + "  \u00B7  " + dateStr
+                                return number + "  ·  " + dateStr
                             }
                             font.pixelSize: 12
-                            color: "#78848D"
+                            color: Theme.textSecondary
                         }
                     }
 
@@ -129,17 +127,19 @@ Item {
                         text: durationText
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
-                        color: direction === "missed" ? "#E74C3C" : "#78848D"
+                        color: direction === "missed" ? Theme.danger : Theme.textSecondary
                     }
 
                     // 回拨按钮
                     RoundButton {
                         Layout.preferredWidth: 36
                         Layout.preferredHeight: 36
-                        text: "\u260E"
-                        font.pixelSize: 14
-                        Material.background: "#14B8A6"
-                        Material.foreground: "white"
+                        icon.source: "qrc:/icons/phone.svg"
+                        icon.color: Theme.accentText
+                        icon.width: 16
+                        icon.height: 16
+                        Material.background: Theme.accent
+                        Material.elevation: 0
 
                         onClicked: {
                             callManager.makeCall(number)
@@ -157,19 +157,21 @@ Item {
             // 空状态
             ColumnLayout {
                 anchors.centerIn: parent
-                spacing: 8
+                spacing: 12
 
-                Label {
-                    text: "\uD83D\uDCDE"
-                    font.pixelSize: 48
+                Image {
+                    source: "qrc:/icons/phone.svg"
+                    width: 48
+                    height: 48
+                    sourceSize: Qt.size(48, 48)
+                    opacity: 0.5
                     Layout.alignment: Qt.AlignHCenter
-                    opacity: 0.3
                 }
 
                 Label {
                     text: "No call history"
                     font.pixelSize: 15
-                    color: "#95A5A6"
+                    color: Theme.textMuted
                     Layout.alignment: Qt.AlignHCenter
                 }
             }

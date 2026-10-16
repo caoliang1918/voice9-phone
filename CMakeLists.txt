@@ -168,6 +168,7 @@ set(HEADERS
 )
 
 set(QML_FILES
+    src/ui/qml/Theme.qml
     src/ui/qml/App.qml
     src/ui/qml/DialerView.qml
     src/ui/qml/CallView.qml
@@ -362,6 +363,10 @@ if(APPLE)
 endif()
 
 # ─── QML 模块 ──────────────────────────────────────────────────────────────────
+# Theme.qml 为全局样式单例（pragma Singleton），需显式标记才会以单例注册
+set_source_files_properties(src/ui/qml/Theme.qml PROPERTIES
+    QT_QML_SINGLETON_TYPE TRUE)
+
 qt_add_qml_module(Voice9Phone
     URI Voice9Phone
     VERSION 1.0

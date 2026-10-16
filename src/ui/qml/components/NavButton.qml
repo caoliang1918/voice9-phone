@@ -1,68 +1,67 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
-import QtQuick.Layouts
+import Voice9Phone
 
-// 导航按钮组件（中灰侧边栏 + 选中指示条）
+// 导航按钮组件（白底侧边栏 + 圆角选中底 + 左侧指示条）
 ToolButton {
-    property string iconSourceGray: ""   // 未选中状态 SVG 图标
-    property string iconSourceWhite: ""  // 选中状态 SVG 图标
+    id: control
+
+    property string iconSource: ""        // 未选中状态 SVG 图标
+    property string iconSourceActive: ""  // 选中状态 SVG 图标
     property string label: ""
     property bool navChecked: false
 
-    checkable: true
-    clip: true
+    implicitHeight: 64
+    padding: 0
+    hoverEnabled: true
 
-    implicitHeight: 60
+    contentItem: Item {
+        Column {
+            anchors.centerIn: parent
+            spacing: 5
 
-    contentItem: ColumnLayout {
-        spacing: 4
-
-        // SVG 图标（根据选中状态切换）
-        Item {
-            Layout.preferredWidth: 24
-            Layout.preferredHeight: 24
-            Layout.alignment: Qt.AlignHCenter
-
+            // SVG 图标（根据选中状态切换）
             Image {
-                anchors.fill: parent
-                source: iconSourceGray
-                sourceSize.width: 24
-                sourceSize.height: 24
-                visible: !navChecked
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 22
+                height: 22
+                sourceSize: Qt.size(22, 22)
+                source: control.navChecked ? control.iconSourceActive : control.iconSource
             }
 
-            Image {
-                anchors.fill: parent
-                source: iconSourceWhite
-                sourceSize.width: 24
-                sourceSize.height: 24
-                visible: navChecked
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: control.label
+                font.pixelSize: 10
+                font.weight: control.navChecked ? Font.DemiBold : Font.Normal
+                color: control.navChecked ? Theme.sidebarIconActive : Theme.sidebarIconInactive
             }
-        }
-
-        Label {
-            text: label
-            font.pixelSize: 10
-            font.weight: navChecked ? Font.DemiBold : Font.Normal
-            color: navChecked ? "#FFFFFF" : "#D1D5DB"
-            horizontalAlignment: Text.AlignHCenter
-            Layout.alignment: Qt.AlignHCenter
         }
     }
 
-    background: Rectangle {
-        color: navChecked ? "#7B8490" : (parent.hovered ? "#8B949E" : "transparent")
+    background: Item {
+        // 圆角选中底 / 悬停底
+        Rectangle {
+            anchors.centerIn: parent
+            width: parent.width - 16
+            height: parent.height - 8
+            radius: 12
+            color: control.navChecked ? Theme.accentSoft
+                                      : (control.hovered ? Theme.sidebarHover : "transparent")
+
+            Behavior on color { ColorAnimation { duration: 120 } }
+        }
 
         // 选中指示条（左侧）
         Rectangle {
             anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
+            anchors.verticalCenter: parent.verticalCenter
             width: 3
-            color: "#14B8A6"
-            visible: navChecked
+            height: 24
             radius: 1.5
+            color: Theme.accent
+            visible: control.navChecked
         }
     }
 }
