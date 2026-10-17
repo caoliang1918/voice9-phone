@@ -3,7 +3,7 @@
 # PJSIP 编译脚本 (macOS)
 #
 # 此脚本从源码下载并编译 PJSIP，启用 G.729 和 H.264 支持。
-# 编译完成后安装到 /usr/local 目录。
+# 编译完成后安装到脚本同级 install 目录。
 #
 # 使用方法:
 #   chmod +x build_pjsip_macos.sh
@@ -138,7 +138,7 @@ echo "[5/6] 编译 PJSIP..."
 
 make dep
 
-# PJSIP 2.14.1 源码缺少 g722 子目录的输出目录创建规则，会导致
+# 部分 pjproject 版本的 Makefile 缺少 g722 子目录的输出目录创建规则，会导致
 # "No rule to make target output/.../g722/g722_enc.o" 错误，手动补齐。
 for d in pjmedia/build/output/pjmedia-codec-*; do
     if [ -d "$d" ]; then

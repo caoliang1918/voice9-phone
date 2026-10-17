@@ -7,17 +7,16 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# 检测本机架构：arm64 用 /opt/homebrew 依赖与 install-arm64 库；
-# x86_64 用 /usr/local 依赖与 install 库（同一台机器上两种构建产物相互独立）
+# 检测本机架构：arm64 用 /opt/homebrew 的 Qt 并显式指定 arm64 目标架构；
+# x86_64 用 /usr/local 的 Qt。PJSIP 静态库不按架构区分，
+# 统一使用 third_party/pjsip/install（见 build_app 中的 PKG_CONFIG_PATH）
 HOST_ARCH="$(uname -m)"
 if [ "$HOST_ARCH" = "arm64" ]; then
-    PJSIP_INSTALL="install-arm64"
     QT_CMAKE_PREFIX="/opt/homebrew/opt/qt"
     # 显式指定目标架构：若 cmake 为 x86_64 版（Rosetta 运行），
     # 其宿主架构检测会误判为 x86_64，导致链接 arm64 库失败
     ARCH_FLAG="-DCMAKE_OSX_ARCHITECTURES=arm64"
 else
-    PJSIP_INSTALL="install"
     QT_CMAKE_PREFIX="/usr/local/opt/qt"
     ARCH_FLAG=""
 fi
@@ -67,7 +66,7 @@ build_app() {
 
     BUILD_LOG="$BUILD_DIR/build.log"
 
-    # CMake 配置：使用 pkg-config 查找 PJSIP 2.17（含 bcg729/FFmpeg 等依赖）
+    # CMake 配置：使用 pkg-config 查找 PJSIP（third_party/pjsip/install，含 bcg729/FFmpeg 等传递依赖）
     # 首次配置后走 CMake 缓存，增量编译不会重新配置；
     # Qt 为 keg-only 安装，需通过 CMAKE_PREFIX_PATH 显式指定前缀
     export PKG_CONFIG_PATH="$SCRIPT_DIR/third_party/pjsip/install/lib/pkgconfig:$PKG_CONFIG_PATH"

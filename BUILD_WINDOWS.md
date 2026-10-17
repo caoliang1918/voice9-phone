@@ -16,7 +16,7 @@ macOS 构建请参考项目根目录的 `README.md` 与 `run.sh`。
 
 ## 2. 编译 PJSIP
 
-PJSIP 需要在 Windows 上重新编译(与 macOS 版相同的 2.14.1 源码、
+PJSIP 需要在 Windows 上重新编译(与 macOS 版相同的 2.17 源码、
 相同的 `config_site.h` 配置:视频 + FFmpeg H.264 + ICE/TURN + 认证预发)。
 
 在 **CMD** 中执行:
@@ -29,9 +29,9 @@ build_pjsip_windows.bat
 脚本会自动完成:
 
 1. 定位 MSBuild(通过 vswhere)
-2. 下载 PJSIP 2.14.1 源码到 `C:\pjproject-2.14.1`
-3. 下载 FFmpeg 5.1(LTS)shared 开发包到 `C:\ffmpeg`
-   (PJSIP 2.14.1 调用 `avcodec_close`,必须使用 5.x,不能用 6+)
+2. 下载 PJSIP 2.17 源码到 `C:\pjproject-2.17`
+3. 下载 FFmpeg 8.1 shared 开发包到 `C:\ffmpeg`
+   (与 build_pjsip_windows.bat 下载的 ffmpeg-n8.1 产物一致)
 4. 探测 OpenSSL(默认查找 `C:\Program Files\OpenSSL-Win64` 等路径;
    未找到则跳过 TLS 支持,或手动设置环境变量 `OPENSSL_DIR`)
 5. 生成 `config_site.h` 与 `Directory.Build.props`(注入 FFmpeg/OpenSSL 路径)
@@ -65,7 +65,7 @@ TLS 注册(SIP over TLS)需要 OpenSSL。下载 Win64 OpenSSL v3 安装包:
 如需在 Windows 上启用 G.729 / Opus:
 通过 vcpkg 安装 `bcg729`、`opus` 后将 `.lib` 复制到 `C:\pjsip\lib`,
 并在脚本第 5 步生成的 `config_site.h` 中取消对应注释后重新编译
-(编辑 `C:\pjproject-2.14.1\pjlib\include\pj\config_site.h`)。
+(编辑 `C:\pjproject-2.17\pjlib\include\pj\config_site.h`)。
 
 ## 3. 构建应用
 
