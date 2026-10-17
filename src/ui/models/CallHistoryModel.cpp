@@ -68,7 +68,7 @@ QVariant CallHistoryModel::data(const QModelIndex& index, int role) const
                                            : en.toString(date, "MMM d, yyyy");
     }
     case TimeTextRole:
-        return entry.timestamp.toString("HH:mm");
+        return entry.timestamp.toString("HH:mm:ss");
     case RecordingRole: {
         const QString path = resolveRecording(entry);
         return path.isEmpty() ? QString() : QUrl::fromLocalFile(path).toString();
@@ -185,7 +185,7 @@ QVariantList CallHistoryModel::recentCalls(const QString& number, int limit) con
             {"direction", entry.direction},
             {"answered", entry.answered},
             {"account", entry.accountId},
-            {"when", dateText + "  " + entry.timestamp.toString("HH:mm")},
+            {"when", dateText + "  " + entry.timestamp.toString("HH:mm:ss")},
             {"durationText", durationText}
         });
         if (result.size() >= limit)
@@ -199,13 +199,16 @@ QString CallHistoryModel::resolveRecording(const CallHistoryEntry& entry) const
     if (!entry.recordingFile.isEmpty())
         return QFileInfo::exists(entry.recordingFile) ? entry.recordingFile : QString();
 
+    // 未接通的通话没有录音。旧版本会在回铃音（early media）阶段误录，
+    // 这些遗留文件不再关联到历史记录
+    if (!entry.answered)
+        return QString();
+
     // 旧记录（没有保存路径）：录音文件名为 "yyyy-MM-dd_HH-mm-ss_主叫_被叫_ID.wav"，
-    // 在媒体建立时开始（未接通的外呼也可能因早期媒体/回铃音产生录音）。
     // 按 本机账号 + 对方号码 + 时间窗口 匹配：
-    //   已接通：录音开始 ≈ 记录开始时间（挂断 - 时长），容差 10 秒
-    //   未接通：记录时间为挂断时间，录音开始于振铃期间，向前放宽到 120 秒
+    // 录音开始 ≈ 记录开始时间（挂断 - 时长），容差 10 秒
     const QString local = StorageManager::sanitizeFileName(entry.accountId.section('@', 0, 0));
-    const int before = entry.answered ? 10 : 120;
+    const int before = 10;
     const QDir dir(StorageManager::recordRootDir() + "/" + entry.timestamp.date().toString("yyyyMMdd"));
     if (!dir.exists())
         return QString();

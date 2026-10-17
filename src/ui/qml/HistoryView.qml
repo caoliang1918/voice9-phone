@@ -420,6 +420,7 @@ Item {
                     // 名称 / 号码 + 方向文字
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: 3
 
                         Label {
@@ -487,17 +488,27 @@ Item {
                     ColumnLayout {
                         spacing: 3
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: 72
+                        // 嵌套 Layout 的 fillWidth 默认为 true，会与名称列按各自内容宽度
+                        // 瓜分剩余空间，导致时间列宽度随行变化、播放按钮错位；这里锁死宽度
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: 84
+                        Layout.minimumWidth: 84
+                        Layout.maximumWidth: 84
 
+                        // 右对齐 + 等宽数字（tnum），HH:mm:ss 各行的冒号和数字上下对齐
                         Label {
-                            Layout.alignment: Qt.AlignRight
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignRight
                             text: row.timeText
                             font.pixelSize: 13
+                            font.features: { "tnum": 1 }
                             color: Theme.textPrimary
                         }
                         Label {
-                            Layout.alignment: Qt.AlignRight
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignRight
                             text: row.durationText
+                            font.features: { "tnum": 1 }
                             font.pixelSize: 12
                             color: row.missed ? Theme.danger : Theme.textMuted
                         }
@@ -506,6 +517,9 @@ Item {
                     // 操作按钮：悬停时显示（回拨 / 删除）
                     Row {
                         spacing: 6
+                        // 固定宽度（3 个 34px 按钮 + 2 个间距）：无录音行的文件夹按钮只隐藏不收起，
+                        // 否则各行右侧列（播放按钮、时间）会因宽度不同而错位
+                        Layout.preferredWidth: 34 * 3 + 6 * 2
                         opacity: rowHover.hovered ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 120 } }
 
@@ -518,8 +532,8 @@ Item {
                         }
                         RowIconButton {
                             iconSource: "qrc:/icons/folder.svg"
-                            visible: row.hasRecording
-                            enabled: rowHover.hovered
+                            opacity: row.hasRecording ? 1 : 0
+                            enabled: row.hasRecording && rowHover.hovered
                             tip: "Show recording in Finder"
                             onClicked: callHistoryModel.revealRecording(row.index)
                         }
