@@ -194,8 +194,8 @@ private:
     void restoreVideoCodecPriorities();
     void disableVideoCodecs();
 
-    // 通话录音
-    void startRecording(pjsua2::AudioMedia& callAudio);
+    // 通话录音（双声道：左=本机麦克风，右=对方语音）
+    void startRecording(pjsua2::AudioMedia& callAudio, pjsua2::AudioMedia& micAudio);
     void stopRecording();
 
     CallState m_callState = CallState::Idle;
@@ -222,11 +222,22 @@ private:
     bool m_autoAnswerPending = false;
     int m_autoAnswerAccumMs = 0;
 
-    // 录音
-    pjsua2::AudioMediaRecorder* m_recorder = nullptr;
-    QString m_recordingFilePath;
+    // 录音：左声道=本机麦克风，右声道=对方语音，分别录到两个单声道临时文件，
+    // 通话结束后交织合并为一个立体声 wav（见 mergeStereoRecording）
+    pjsua2::AudioMediaRecorder* m_micRecorder = nullptr;
+    pjsua2::AudioMediaRecorder* m_remoteRecorder = nullptr;
+    QString m_micRecordingPath;
+    QString m_remoteRecordingPath;
+    QString m_recordingFilePath;   // 合并后的最终立体声文件路径
     QString m_lastRecordingFile;  // 最近一次完成的录音文件（stopRecording 后保留）
     QString m_callIdTag;
+
+#ifdef VOICE9_HAS_SNDFILE
+    // 静态独立函数：通过 QTimer::singleShot 延迟执行（见 stopRecording 中的说明），
+    // 调用时 SipCall 对象可能已被 deleteLater 销毁，不能依赖 this
+    static void mergeStereoRecording(const QString& micPath, const QString& remotePath,
+                                      const QString& outPath);
+#endif
 
     // 码率采样：两次 audioStats() 间的字节增量换算瞬时带宽
     quint64 m_lastTxBytes = 0;

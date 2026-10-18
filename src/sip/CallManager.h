@@ -119,6 +119,13 @@ public:
                             const QString& answerMode = QString());
     void onCallEnded(int callId, const QString& number, int duration);
 
+    /**
+     * @brief 双声道录音合并完成后调用，通知 History/Contacts 重新检测录音文件是否存在。
+     * 录音合并延迟到挂断后才完成（见 SipCall::stopRecording），通话结束时写入历史记录
+     * 那一刻文件还不存在，播放按钮不会显示，需要靠这个信号补一次刷新
+     */
+    void notifyRecordingReady() { emit callHistoryChanged(); }
+
 signals:
     void activeCallChanged();
     void callStateChanged();

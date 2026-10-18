@@ -7,10 +7,17 @@
 #include "utils/StorageManager.h"
 
 #include <pjsua-lib/pjsua.h>
+#ifdef VOICE9_HAS_SNDFILE
+#include <sndfile.h>
+#endif
 
+#include <algorithm>
 #include <chrono>
+#include <vector>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QTime>
 
 // 根据号码构建完整 SIP URI。
@@ -499,8 +506,8 @@ void SipCall::onCallMediaState(pjsua2::OnCallMediaStateParam& prm)
                     const bool answered = m_direction == CallDirection::Incoming
                                        || ci.state == PJSIP_INV_STATE_CONNECTING
                                        || ci.state == PJSIP_INV_STATE_CONFIRMED;
-                    if (answered && !m_recorder) {
-                        startRecording(audMed);
+                    if (answered && !m_remoteRecorder) {
+                        startRecording(audMed, captureMedia);
                     }
 
                 } catch (const pjsua2::Error& err) {
@@ -617,7 +624,7 @@ void SipCall::cancelAutoAnswer()
 
 // ─── 通话录音 ────────────────────────────────────────────────────────────────
 
-void SipCall::startRecording(pjsua2::AudioMedia& callAudio)
+void SipCall::startRecording(pjsua2::AudioMedia& callAudio, pjsua2::AudioMedia& micAudio)
 {
     try {
         QString dir = StorageManager::dailyRecordDir();
@@ -648,41 +655,168 @@ void SipCall::startRecording(pjsua2::AudioMedia& callAudio)
                            idPart + ".wav";
 
         m_recordingFilePath = dir + "/" + fileName;
+        // 左右声道分别先录到单声道临时文件，通话结束后交织合并（见 mergeStereoRecording）
+        m_micRecordingPath = dir + "/." + fileName + ".mic.wav";
+        m_remoteRecordingPath = dir + "/." + fileName + ".remote.wav";
 
-        m_recorder = new pjsua2::AudioMediaRecorder();
-        m_recorder->createRecorder(m_recordingFilePath.toStdString());
-        // 通话音频 → 录音文件（含双方语音）
-        callAudio.startTransmit(*m_recorder);
+        m_micRecorder = new pjsua2::AudioMediaRecorder();
+        m_micRecorder->createRecorder(m_micRecordingPath.toStdString());
+        micAudio.startTransmit(*m_micRecorder);        // 左声道：本机麦克风
+
+        m_remoteRecorder = new pjsua2::AudioMediaRecorder();
+        m_remoteRecorder->createRecorder(m_remoteRecordingPath.toStdString());
+        callAudio.startTransmit(*m_remoteRecorder);    // 右声道：对方语音
 
         LOG_INFO("Recording started: " + m_recordingFilePath);
 
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to start recording: " + QString::fromStdString(err.reason));
-        if (m_recorder) {
-            delete m_recorder;
-            m_recorder = nullptr;
+        if (m_micRecorder) {
+            delete m_micRecorder;
+            m_micRecorder = nullptr;
+        }
+        if (m_remoteRecorder) {
+            delete m_remoteRecorder;
+            m_remoteRecorder = nullptr;
         }
         m_recordingFilePath.clear();
+        m_micRecordingPath.clear();
+        m_remoteRecordingPath.clear();
     }
 }
 
 void SipCall::stopRecording()
 {
-    if (!m_recorder) {
+    if (!m_remoteRecorder && !m_micRecorder) {
         return;
     }
 
-    // 销毁 recorder 会断开与会议桥的连接并关闭文件
-    delete m_recorder;
-    m_recorder = nullptr;
+    // 销毁 recorder 会断开与会议桥的连接。注意：pjsua_recorder_destroy()
+    // 只是提交销毁请求，真正关闭文件、回填 wav 头 data 长度（pjmedia
+    // file_on_destroy）发生在 PJSIP 会议桥下一次时钟 tick/事件轮询时，
+    // 不在 delete 这一刻同步完成。若在此立即读取临时文件，data 长度仍为 0，
+    // libsndfile 会读出 0 帧 —— 因此合并操作必须延迟到下一轮事件循环之后
+    delete m_micRecorder;
+    m_micRecorder = nullptr;
+    delete m_remoteRecorder;
+    m_remoteRecorder = nullptr;
 
     LOG_INFO("Recording stopped: " + m_recordingFilePath);
+#ifdef VOICE9_HAS_SNDFILE
+    {
+        // 值捕获，不依赖 this：SipCall 可能已被 CallManager deleteLater
+        const QString micPath = m_micRecordingPath;
+        const QString remotePath = m_remoteRecordingPath;
+        const QString outPath = m_recordingFilePath;
+        QTimer::singleShot(300, [micPath, remotePath, outPath]() {
+            mergeStereoRecording(micPath, remotePath, outPath);
+            // 通话结束写历史记录时，合并还没完成，播放按钮当时查不到文件、不会显示；
+            // 合并完成后补一次刷新信号，History/Contacts 重新检测文件是否存在
+            CallManager::instance().notifyRecordingReady();
+        });
+    }
+#else
+    // 未链接 libsndfile（如 Windows 未配置）：无法合并双声道，
+    // 退回单声道，只保留对方语音
+    QFile::remove(m_recordingFilePath);
+    QFile::rename(m_remoteRecordingPath, m_recordingFilePath);
+    QFile::remove(m_micRecordingPath);
+#endif
     m_lastRecordingFile = m_recordingFilePath;
     m_recordingFilePath.clear();
 
     // 录音结束后清理超过保留期（30 天）的历史目录
     StorageManager::cleanupRecordings(30);
 }
+
+#ifdef VOICE9_HAS_SNDFILE
+namespace {
+// libsndfile 的 sf_open(const char*) 在 Windows 上按系统 ANSI codepage 解析路径，
+// 不是 UTF-8；用户目录含中文时（Windows 下很常见）会导致路径乱码、打开失败。
+// Windows 下改用 sf_wchar_open（宽字符，Unicode 安全），其他平台 sf_open 本身即
+// 按本地 locale/UTF-8 处理，无需特殊处理
+SNDFILE* openSndFile(const QString& path, int mode, SF_INFO* info)
+{
+#ifdef Q_OS_WIN
+    return sf_wchar_open(reinterpret_cast<const wchar_t*>(path.utf16()), mode, info);
+#else
+    return sf_open(path.toUtf8().constData(), mode, info);
+#endif
+}
+}
+
+// 将左（麦克风）右（对方）两个单声道临时文件按样本交织合并为一个立体声 wav。
+// 合并失败时（文件损坏等）兜底保留对方语音单声道录音，不丢录音。
+// 静态函数：由 stopRecording 通过 QTimer::singleShot 延迟调用，此时 SipCall
+// 对象可能已被销毁，因此不依赖 this，所有路径以参数值传入
+void SipCall::mergeStereoRecording(const QString& micPath, const QString& remotePath,
+                                    const QString& outPath)
+{
+    SF_INFO micInfo{};
+    SF_INFO remoteInfo{};
+    SNDFILE* micFile = openSndFile(micPath, SFM_READ, &micInfo);
+    SNDFILE* remoteFile = openSndFile(remotePath, SFM_READ, &remoteInfo);
+
+    auto cleanupTemps = [&micFile, &remoteFile, &micPath, &remotePath]() {
+        if (micFile) sf_close(micFile);
+        if (remoteFile) sf_close(remoteFile);
+        QFile::remove(micPath);
+        QFile::remove(remotePath);
+    };
+
+    if (!micFile || !remoteFile || micInfo.channels != 1 || remoteInfo.channels != 1) {
+        LOG_ERROR("Failed to open mic/remote recording for merging, falling back to remote-only");
+        if (remoteFile && remoteInfo.channels == 1) {
+            // 对方声音文件可用：直接作为最终录音（单声道兜底）
+            sf_close(remoteFile);
+            remoteFile = nullptr;
+            if (micFile) { sf_close(micFile); micFile = nullptr; }
+            QFile::remove(outPath);
+            QFile::rename(remotePath, outPath);
+            QFile::remove(micPath);
+        } else {
+            cleanupTemps();
+        }
+        return;
+    }
+
+    SF_INFO outInfo{};
+    outInfo.samplerate = remoteInfo.samplerate;
+    outInfo.channels = 2;
+    outInfo.format = SF_FORMAT_WAV | SF_FORMAT_PCM_16;
+
+    SNDFILE* outFile = openSndFile(outPath, SFM_WRITE, &outInfo);
+    if (!outFile) {
+        LOG_ERROR("Failed to create merged stereo recording file: " + outPath);
+        cleanupTemps();
+        return;
+    }
+
+    constexpr sf_count_t kChunkFrames = 4096;
+    std::vector<short> micBuf(kChunkFrames), remoteBuf(kChunkFrames);
+    std::vector<short> stereoBuf(kChunkFrames * 2);
+
+    sf_count_t micRead = 0;
+    sf_count_t remoteRead = 0;
+    do {
+        micRead = sf_read_short(micFile, micBuf.data(), kChunkFrames);
+        remoteRead = sf_read_short(remoteFile, remoteBuf.data(), kChunkFrames);
+        const sf_count_t frames = std::max(micRead, remoteRead);
+        if (frames == 0) break;
+
+        for (sf_count_t i = 0; i < frames; ++i) {
+            stereoBuf[i * 2]     = i < micRead ? micBuf[i] : 0;     // 左：本机麦克风
+            stereoBuf[i * 2 + 1] = i < remoteRead ? remoteBuf[i] : 0; // 右：对方语音
+        }
+        sf_write_short(outFile, stereoBuf.data(), frames * 2);
+    } while (micRead == kChunkFrames || remoteRead == kChunkFrames);
+
+    sf_close(outFile);
+    cleanupTemps();
+
+    LOG_INFO("Merged stereo recording: " + outPath);
+}
+#endif // VOICE9_HAS_SNDFILE
 
 // ─── 动态编解码器管理 ───────────────────────────────────────────────────────
 // 音频通话时临时禁用视频编解码器，确保 SDP 不包含 H264/VP8 等视频 codec。

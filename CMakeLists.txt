@@ -49,6 +49,8 @@ if(PkgConfig_FOUND)
         set(_is_arm64 TRUE)
     endif()
     pkg_check_modules(PJPROJECT IMPORTED_TARGET REQUIRED libpjproject)
+    # libsndfile：用于将录音的麦克风/对方语音两路单声道临时文件合并为立体声 wav
+    pkg_check_modules(SNDFILE IMPORTED_TARGET REQUIRED sndfile)
     # 静态链接需要 Libs.private 中的第三方编解码库和系统框架
     execute_process(
         COMMAND ${PKG_CONFIG_EXECUTABLE} --libs --static libpjproject
@@ -104,6 +106,11 @@ if(WIN32)
     find_library(WIN_BCG729_LIB    NAMES bcg729 libbcg729       PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
     find_library(WIN_SSL_LIB       NAMES ssl libssl             PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
     find_library(WIN_CRYPTO_LIB    NAMES crypto libcrypto       PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    # libsndfile（双声道录音合并）：当前构建脚本未自动下载，需手动安装——
+    # 将 sndfile.lib 放到 PJSIP_LIB_DIR，sndfile.h 放到 PJSIP_LIB_DIR/../include
+    # （即 PJSIP_ROOT/include，与其他手动放置的第三方库头文件同目录）
+    find_library(WIN_SNDFILE_LIB    NAMES sndfile libsndfile-1   PATHS ${PJSIP_LIB_DIR} NO_DEFAULT_PATH)
+    find_path(WIN_SNDFILE_INCLUDE_DIR NAMES sndfile.h            PATHS ${PJSIP_LIB_DIR}/../include NO_DEFAULT_PATH)
     # FFmpeg 库从 C:\ffmpeg\lib 查找（shared build 的 import .lib）
     if(NOT DEFINED FFMPEG_ROOT)
         set(FFMPEG_ROOT "C:/ffmpeg")
@@ -270,6 +277,11 @@ target_link_libraries(Voice9Phone PRIVATE
     Qt6::Multimedia
     Qt6::Network
 )
+# libsndfile：合并双声道录音（macOS/Linux 经 pkg-config 获取；Windows 另见下方 WIN_SNDFILE_LIB）
+if(SNDFILE_FOUND)
+    target_link_libraries(Voice9Phone PRIVATE PkgConfig::SNDFILE)
+    target_compile_definitions(Voice9Phone PRIVATE VOICE9_HAS_SNDFILE=1)
+endif()
 
 # 优先使用 pkg-config 提供的完整链接参数（含第三方编解码库），否则回退到逐个链接核心库
 if(PJPROJECT_FOUND)
@@ -334,13 +346,21 @@ else()
         )
         # 第三方编解码库（可选，未编译则跳过）
         foreach(_opt_lib WIN_OPUS_LIB WIN_SPEEX_LIB WIN_SPEEXDSP_LIB WIN_BCG729_LIB
-                           WIN_SSL_LIB WIN_CRYPTO_LIB
+                           WIN_SSL_LIB WIN_CRYPTO_LIB WIN_SNDFILE_LIB
                            WIN_AVCODEC_LIB WIN_AVFORMAT_LIB WIN_AVUTIL_LIB
                            WIN_SWSCALE_LIB WIN_SWRESAMPLE_LIB)
             if(${_opt_lib})
                 list(APPEND _win_link_libs ${${_opt_lib}})
             endif()
         endforeach()
+        if(WIN_SNDFILE_LIB AND WIN_SNDFILE_INCLUDE_DIR)
+            target_compile_definitions(Voice9Phone PRIVATE VOICE9_HAS_SNDFILE=1)
+            target_include_directories(Voice9Phone PRIVATE ${WIN_SNDFILE_INCLUDE_DIR})
+        else()
+            message(WARNING "libsndfile not found for Windows build (lib or header missing): "
+                             "stereo call recording (mic + remote merge) will be disabled, "
+                             "only remote audio is recorded. See CMakeLists.txt WIN_SNDFILE_LIB.")
+        endif()
         # Windows 系统库（PJSIP 网络/音频/视频后端依赖）
         list(APPEND _win_link_libs ws2_32 winmm ole32 dsound uuid avrt dxguid strmiids)
         # PJSIP 静态库内嵌 DEFAULTLIB 指令引用 libssl/libcrypto，需添加搜索路径
