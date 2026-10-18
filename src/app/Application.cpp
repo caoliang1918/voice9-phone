@@ -42,8 +42,8 @@ bool Application::initialize()
     // 1. 初始化日志
     Logger::instance().init();
 
-    // 启动时清理超过保留期的录音（30 天）
-    StorageManager::cleanupRecordings(30);
+    // 启动时清理超过保留天数的录音（0 = 不限制，由 cleanupRecordings 内部处理）
+    StorageManager::cleanupRecordings(AppConfig::instance().recordingKeepDays());
 
     // 将 Qt 资源中的铃声文件复制到存储目录（不覆盖已有文件）
     StorageManager::copyBundledSounds();

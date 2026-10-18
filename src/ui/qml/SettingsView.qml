@@ -1310,6 +1310,39 @@ Item {
                             }
                         }
                     }
+
+                    SettingsCard {
+                        title: "Call Recording"
+                        subtitle: "Keep days: 0 = unlimited"
+                        SettingsRow {
+                            title: "Record calls"
+                            StyledSwitch {
+                                checked: appConfig.recordingEnabled
+                                onToggled: appConfig.recordingEnabled = checked
+                            }
+                        }
+                        SettingsRow {
+                            title: "Stereo recording"
+                            description: "Left channel: you, right channel: remote party. Off mixes both into one mono track."
+                            enabled: appConfig.recordingEnabled
+                            StyledSwitch {
+                                checked: appConfig.recordingStereo
+                                onToggled: appConfig.recordingStereo = checked
+                            }
+                        }
+                        SettingsRow {
+                            title: "Keep recordings for"
+                            description: "Days"
+                            enabled: appConfig.recordingEnabled
+                            last: true
+                            SpinBox {
+                                implicitHeight: 36
+                                from: 0; to: 3650
+                                value: appConfig.recordingKeepDays
+                                onValueModified: appConfig.recordingKeepDays = value
+                            }
+                        }
+                    }
                 }
             }
         }

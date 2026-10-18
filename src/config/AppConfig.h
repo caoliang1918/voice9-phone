@@ -31,6 +31,11 @@ class AppConfig : public QObject
     Q_PROPERTY(bool autoAnswerEnabled READ autoAnswerEnabled WRITE setAutoAnswerEnabled NOTIFY autoAnswerEnabledChanged)
     Q_PROPERTY(int  autoAnswerDelay   READ autoAnswerDelay   WRITE setAutoAnswerDelay   NOTIFY autoAnswerDelayChanged)
 
+    // 通话录音
+    Q_PROPERTY(bool recordingEnabled   READ recordingEnabled   WRITE setRecordingEnabled   NOTIFY recordingEnabledChanged)
+    Q_PROPERTY(bool recordingStereo    READ recordingStereo    WRITE setRecordingStereo    NOTIFY recordingStereoChanged)
+    Q_PROPERTY(int  recordingKeepDays  READ recordingKeepDays  WRITE setRecordingKeepDays  NOTIFY recordingKeepDaysChanged)
+
     // 音频设备
     Q_PROPERTY(int  audioCaptureDevice READ audioCaptureDevice WRITE setAudioCaptureDevice NOTIFY audioCaptureDeviceChanged)
     Q_PROPERTY(int  audioPlaybackDevice READ audioPlaybackDevice WRITE setAudioPlaybackDevice NOTIFY audioPlaybackDeviceChanged)
@@ -112,6 +117,17 @@ public:
     int autoAnswerDelay() const { return m_autoAnswerDelay; }
     void setAutoAnswerDelay(int delay);
 
+    // 通话录音
+    bool recordingEnabled() const { return m_recordingEnabled; }
+    void setRecordingEnabled(bool enabled);
+
+    bool recordingStereo() const { return m_recordingStereo; }
+    void setRecordingStereo(bool stereo);
+
+    // 录音保留天数，0 表示不限制
+    int recordingKeepDays() const { return m_recordingKeepDays; }
+    void setRecordingKeepDays(int days);
+
     // 音频
     int audioCaptureDevice() const { return m_audioCaptureDevice; }
     void setAudioCaptureDevice(int device);
@@ -188,6 +204,9 @@ signals:
     void transportChanged();
     void autoAnswerEnabledChanged();
     void autoAnswerDelayChanged();
+    void recordingEnabledChanged();
+    void recordingStereoChanged();
+    void recordingKeepDaysChanged();
     void audioCaptureDeviceChanged();
     void audioPlaybackDeviceChanged();
     void ringToneFileChanged();
@@ -227,6 +246,10 @@ private:
     // 自动应答
     bool m_autoAnswerEnabled = false;
     int m_autoAnswerDelay = 3; // 秒
+
+    bool m_recordingEnabled = true;
+    bool m_recordingStereo = false; // 默认单声道（麦克风 + 对方混音）
+    int m_recordingKeepDays = 30; // 0 = 不限制
 
     // 音频
     int m_audioCaptureDevice = 0;

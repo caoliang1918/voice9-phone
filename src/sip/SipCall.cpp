@@ -506,7 +506,7 @@ void SipCall::onCallMediaState(pjsua2::OnCallMediaStateParam& prm)
                     const bool answered = m_direction == CallDirection::Incoming
                                        || ci.state == PJSIP_INV_STATE_CONNECTING
                                        || ci.state == PJSIP_INV_STATE_CONFIRMED;
-                    if (answered && !m_remoteRecorder) {
+                    if (answered && !m_remoteRecorder && AppConfig::instance().recordingEnabled()) {
                         startRecording(audMed, captureMedia);
                     }
 
@@ -655,19 +655,32 @@ void SipCall::startRecording(pjsua2::AudioMedia& callAudio, pjsua2::AudioMedia& 
                            idPart + ".wav";
 
         m_recordingFilePath = dir + "/" + fileName;
-        // 左右声道分别先录到单声道临时文件，通话结束后交织合并（见 mergeStereoRecording）
-        m_micRecordingPath = dir + "/." + fileName + ".mic.wav";
-        m_remoteRecordingPath = dir + "/." + fileName + ".remote.wav";
+        // 双声道开关由设置决定：开启时左右声道分别录到两个单声道临时文件，
+        // 通话结束后交织合并（见 mergeStereoRecording）；关闭时麦克风和对方语音
+        // 混音后录进同一个单声道文件。
+        // m_micRecordingPath 留空作为单声道模式的标记（stopRecording 据此判断）
+        const bool stereo = AppConfig::instance().recordingStereo();
+        m_micRecordingPath.clear();
+        m_remoteRecordingPath = stereo ? (dir + "/." + fileName + ".remote.wav")
+                                        : m_recordingFilePath;
 
-        m_micRecorder = new pjsua2::AudioMediaRecorder();
-        m_micRecorder->createRecorder(m_micRecordingPath.toStdString());
-        micAudio.startTransmit(*m_micRecorder);        // 左声道：本机麦克风
+        if (stereo) {
+            m_micRecordingPath = dir + "/." + fileName + ".mic.wav";
+            m_micRecorder = new pjsua2::AudioMediaRecorder();
+            m_micRecorder->createRecorder(m_micRecordingPath.toStdString());
+            micAudio.startTransmit(*m_micRecorder);     // 左声道：本机麦克风
+        }
 
         m_remoteRecorder = new pjsua2::AudioMediaRecorder();
         m_remoteRecorder->createRecorder(m_remoteRecordingPath.toStdString());
-        callAudio.startTransmit(*m_remoteRecorder);    // 右声道：对方语音
+        callAudio.startTransmit(*m_remoteRecorder);     // 右声道：对方语音（单声道模式下即最终文件）
+        if (!stereo) {
+            // 单声道：会议桥会把同一 sink 的多路来源混音，麦克风也接进来，
+            // 这样单个文件里同时有自己和对方的声音
+            micAudio.startTransmit(*m_remoteRecorder);
+        }
 
-        LOG_INFO("Recording started: " + m_recordingFilePath);
+        LOG_INFO(QString("Recording started (%1): ").arg(stereo ? "stereo" : "mono") + m_recordingFilePath);
 
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to start recording: " + QString::fromStdString(err.reason));
@@ -702,8 +715,11 @@ void SipCall::stopRecording()
     m_remoteRecorder = nullptr;
 
     LOG_INFO("Recording stopped: " + m_recordingFilePath);
+    // 单声道模式（设置里关闭了双声道）：startRecording 时 m_micRecordingPath 留空，
+    // m_remoteRecordingPath 本身就是最终文件路径，录音端口销毁后即是完整文件，无需合并
+    const bool isStereoSession = !m_micRecordingPath.isEmpty();
 #ifdef VOICE9_HAS_SNDFILE
-    {
+    if (isStereoSession) {
         // 值捕获，不依赖 this：SipCall 可能已被 CallManager deleteLater
         const QString micPath = m_micRecordingPath;
         const QString remotePath = m_remoteRecordingPath;
@@ -716,17 +732,18 @@ void SipCall::stopRecording()
         });
     }
 #else
-    // 未链接 libsndfile（如 Windows 未配置）：无法合并双声道，
-    // 退回单声道，只保留对方语音
-    QFile::remove(m_recordingFilePath);
-    QFile::rename(m_remoteRecordingPath, m_recordingFilePath);
-    QFile::remove(m_micRecordingPath);
+    // 未链接 libsndfile（如 Windows 未配置）：无法合并双声道，退回单声道，只保留对方语音
+    if (isStereoSession) {
+        QFile::remove(m_recordingFilePath);
+        QFile::rename(m_remoteRecordingPath, m_recordingFilePath);
+        QFile::remove(m_micRecordingPath);
+    }
 #endif
     m_lastRecordingFile = m_recordingFilePath;
     m_recordingFilePath.clear();
 
-    // 录音结束后清理超过保留期（30 天）的历史目录
-    StorageManager::cleanupRecordings(30);
+    // 录音结束后清理超过保留天数的历史目录（0 = 不限制，由 cleanupRecordings 内部处理）
+    StorageManager::cleanupRecordings(AppConfig::instance().recordingKeepDays());
 }
 
 #ifdef VOICE9_HAS_SNDFILE

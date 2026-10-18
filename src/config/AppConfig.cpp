@@ -85,6 +85,37 @@ void AppConfig::setAutoAnswerDelay(int delay)
     }
 }
 
+// ─── 通话录音 ────────────────────────────────────────────────────────────────
+
+void AppConfig::setRecordingEnabled(bool enabled)
+{
+    if (m_recordingEnabled != enabled) {
+        m_recordingEnabled = enabled;
+        emit recordingEnabledChanged();
+        saveIfNotBatching();
+    }
+}
+
+void AppConfig::setRecordingStereo(bool stereo)
+{
+    if (m_recordingStereo != stereo) {
+        m_recordingStereo = stereo;
+        emit recordingStereoChanged();
+        saveIfNotBatching();
+    }
+}
+
+void AppConfig::setRecordingKeepDays(int days)
+{
+    // 负数没有意义，统一归零（0 = 不限制，与 StorageManager::cleanupRecordings 语义一致）
+    const int clamped = qMax(0, days);
+    if (m_recordingKeepDays != clamped) {
+        m_recordingKeepDays = clamped;
+        emit recordingKeepDaysChanged();
+        saveIfNotBatching();
+    }
+}
+
 // ─── 音频 ────────────────────────────────────────────────────────────────────
 
 void AppConfig::setAudioCaptureDevice(int device)
@@ -323,6 +354,10 @@ void AppConfig::save()
     obj["autoAnswerEnabled"] = m_autoAnswerEnabled;
     obj["autoAnswerDelay"]   = m_autoAnswerDelay;
 
+    obj["recordingEnabled"]  = m_recordingEnabled;
+    obj["recordingStereo"]   = m_recordingStereo;
+    obj["recordingKeepDays"] = m_recordingKeepDays;
+
     obj["audioCaptureDevice"]  = m_audioCaptureDevice;
     obj["audioPlaybackDevice"] = m_audioPlaybackDevice;
     obj["ringToneFile"]        = m_ringToneFile;
@@ -436,6 +471,10 @@ void AppConfig::load()
     m_autoAnswerEnabled = obj["autoAnswerEnabled"].toBool(false);
     m_autoAnswerDelay   = obj["autoAnswerDelay"].toInt(3);
 
+    m_recordingEnabled  = obj["recordingEnabled"].toBool(true);
+    m_recordingStereo   = obj["recordingStereo"].toBool(false);
+    m_recordingKeepDays = qMax(0, obj["recordingKeepDays"].toInt(30));
+
     m_audioCaptureDevice  = obj["audioCaptureDevice"].toInt(0);
     m_audioPlaybackDevice = obj["audioPlaybackDevice"].toInt(0);
 
@@ -479,6 +518,9 @@ void AppConfig::load()
     emit transportChanged();
     emit autoAnswerEnabledChanged();
     emit autoAnswerDelayChanged();
+    emit recordingEnabledChanged();
+    emit recordingStereoChanged();
+    emit recordingKeepDaysChanged();
     emit audioCaptureDeviceChanged();
     emit audioPlaybackDeviceChanged();
     emit ringToneFileChanged();
