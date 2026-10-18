@@ -493,8 +493,11 @@ void SipCall::onCallMediaState(pjsua2::OnCallMediaStateParam& prm)
 
                     // 仅在通话接通后录音（通话音频含双向混音）。
                     // 外呼振铃阶段的 early media（回铃音）也会触发本回调，
-                    // 此时不录音，否则未接通的呼叫也会产生录音文件
-                    const bool answered = ci.state == PJSIP_INV_STATE_CONNECTING
+                    // 此时不录音，否则未接通的呼叫也会产生录音文件。
+                    // 来电只在本机接听后媒体才会激活，且回调早于 CONNECTING 状态回调
+                    // （接听时 ci.state 仍为 INCOMING），因此来电无需判断状态
+                    const bool answered = m_direction == CallDirection::Incoming
+                                       || ci.state == PJSIP_INV_STATE_CONNECTING
                                        || ci.state == PJSIP_INV_STATE_CONFIRMED;
                     if (answered && !m_recorder) {
                         startRecording(audMed);
