@@ -659,7 +659,13 @@ void SipCall::startRecording(pjsua2::AudioMedia& callAudio, pjsua2::AudioMedia& 
         // 通话结束后交织合并（见 mergeStereoRecording）；关闭时麦克风和对方语音
         // 混音后录进同一个单声道文件。
         // m_micRecordingPath 留空作为单声道模式的标记（stopRecording 据此判断）
+#ifdef VOICE9_HAS_SNDFILE
         const bool stereo = AppConfig::instance().recordingStereo();
+#else
+        // 未链接 libsndfile（如 Windows 未配置）无法合并双声道，
+        // 无论设置如何都按单声道混音录制，保证自己和对方的声音都在
+        const bool stereo = false;
+#endif
         m_micRecordingPath.clear();
         m_remoteRecordingPath = stereo ? (dir + "/." + fileName + ".remote.wav")
                                         : m_recordingFilePath;
@@ -732,12 +738,9 @@ void SipCall::stopRecording()
         });
     }
 #else
-    // 未链接 libsndfile（如 Windows 未配置）：无法合并双声道，退回单声道，只保留对方语音
-    if (isStereoSession) {
-        QFile::remove(m_recordingFilePath);
-        QFile::rename(m_remoteRecordingPath, m_recordingFilePath);
-        QFile::remove(m_micRecordingPath);
-    }
+    // 未链接 libsndfile 时 startRecording 一律按单声道混音录制（isStereoSession 恒为 false），
+    // 文件已是最终产物，无需任何处理
+    Q_UNUSED(isStereoSession)
 #endif
     m_lastRecordingFile = m_recordingFilePath;
     m_recordingFilePath.clear();
