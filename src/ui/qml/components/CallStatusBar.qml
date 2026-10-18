@@ -142,6 +142,7 @@ Rectangle {
                     y: parent.height + 4
                     Material.background: Theme.card
                     width: {
+                        accountSwitcher._version
                         var w = 0
                         for (var i = 0; i < accountManager.count; ++i) {
                             w = Math.max(w, accountSwitcher.displayNameAt(i).length)
@@ -162,7 +163,12 @@ Rectangle {
                         }
                         MenuItem {
                             width: accountMenu.width
-                            text: accountSwitcher.displayNameAt(index)
+                            // 显式依赖 _version：displayNameAt 是普通函数调用，不会自动重新求值，
+                            // 且 Repeater 的 count 不变时菜单项不会重建，改名后下拉仍是旧名称
+                            text: {
+                                accountSwitcher._version
+                                return accountSwitcher.displayNameAt(index)
+                            }
                             font.pixelSize: 13
                             font.bold: index === accountSwitcher.defaultIndex()
                             implicitHeight: 34
