@@ -66,12 +66,51 @@ build_app() {
 
     BUILD_LOG="$BUILD_DIR/build.log"
 
-    # CMake 配置：使用 pkg-config 查找 PJSIP（third_party/pjsip/install，含 bcg729/FFmpeg 等传递依赖）
+    # CMake 配置：使用 pkg-config 查找 PJSIP 及 homebrew 依赖（sndfile/opus 等）
     # 首次配置后走 CMake 缓存，增量编译不会重新配置；
     # Qt 为 keg-only 安装，需通过 CMAKE_PREFIX_PATH 显式指定前缀
-    export PKG_CONFIG_PATH="$SCRIPT_DIR/third_party/pjsip/install/lib/pkgconfig:$PKG_CONFIG_PATH"
+    #
+    # pkg-config 路径策略：
+    # - 使用 PKG_CONFIG_LIBDIR 替换默认搜索路径，避免双 homebrew 环境下
+    #   arm64 构建误链接 /usr/local 下的 x86_64 库
+    # - 按架构优先选择本机 homebrew 路径（arm64→/opt/homebrew，x86_64→/usr/local）
+    # - 仅当首选路径不存在时才回退到另一个（兼容单 homebrew 环境的另一台 Mac）
+    _pkg_dirs=""
+    if [ "$HOST_ARCH" = "arm64" ]; then
+        _primary_brew="/opt/homebrew/lib/pkgconfig"
+        _fallback_brew="/usr/local/lib/pkgconfig"
+    else
+        _primary_brew="/usr/local/lib/pkgconfig"
+        _fallback_brew="/opt/homebrew/lib/pkgconfig"
+    fi
+    if [ -d "$_primary_brew" ]; then
+        _pkg_dirs="$_primary_brew"
+    elif [ -d "$_fallback_brew" ]; then
+        _pkg_dirs="$_fallback_brew"
+    fi
+    # PJSIP：优先使用项目内编译的第三方库，否则回退到系统默认
+    PJSIP_PKG_PATH="$SCRIPT_DIR/third_party/pjsip/install/lib/pkgconfig"
+    if [ -d "$PJSIP_PKG_PATH" ]; then
+        _pkg_dirs="$_pkg_dirs:$PJSIP_PKG_PATH"
+        CMAKE_PJSIP_ROOT="-DPJSIP_ROOT=$SCRIPT_DIR/third_party/pjsip/install"
+    else
+        CMAKE_PJSIP_ROOT=""
+    fi
+    export PKG_CONFIG_LIBDIR="$_pkg_dirs"
+    unset PKG_CONFIG_PATH
+    # 优先使用与本机架构匹配的原生 pkg-config，避免 x86_64 版在 Rosetta 下
+    # 默认搜索 /usr/local/lib/pkgconfig 导致 arm64 构建链接到 x86_64 库
+    # （原生版不存在时留空，由 cmake 从 PATH 自行查找，兼容另一台 Mac）
+    CMAKE_PKG_CONFIG=""
+    if [ "$HOST_ARCH" = "arm64" ] && [ -x "/opt/homebrew/bin/pkg-config" ]; then
+        CMAKE_PKG_CONFIG="-DPKG_CONFIG_EXECUTABLE=/opt/homebrew/bin/pkg-config"
+    elif [ "$HOST_ARCH" = "x86_64" ] && [ -x "/usr/local/bin/pkg-config" ]; then
+        CMAKE_PKG_CONFIG="-DPKG_CONFIG_EXECUTABLE=/usr/local/bin/pkg-config"
+    fi
     if ! cmake .. \
         -DCMAKE_PREFIX_PATH="$QT_CMAKE_PREFIX" \
+        $CMAKE_PJSIP_ROOT \
+        $CMAKE_PKG_CONFIG \
         $ARCH_FLAG \
         > "$BUILD_LOG" 2>&1; then
         log_error "CMake configure failed. Last 30 lines of $BUILD_LOG:"

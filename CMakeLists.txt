@@ -38,7 +38,6 @@ set(PJSIP_LIB_DIR     "${PJSIP_ROOT}/lib")
 # 通过 pkg-config 获取完整链接参数（静态库需含 Libs.private 中的传递依赖）
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
-    set(ENV{PKG_CONFIG_PATH} "${PJSIP_LIB_DIR}/pkgconfig:$ENV{PKG_CONFIG_PATH}")
     # 构建架构判断：优先看显式指定的目标架构（CMAKE_OSX_ARCHITECTURES），
     # 未指定时看宿主架构。Rosetta 下运行 x86_64 版 cmake 时宿主架构会被误判，
     # 所以 run.sh 在 arm64 机器上显式传入 CMAKE_OSX_ARCHITECTURES=arm64
@@ -48,6 +47,33 @@ if(PkgConfig_FOUND)
     elseif(NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
         set(_is_arm64 TRUE)
     endif()
+    # 使用 PKG_CONFIG_LIBDIR 替换 pkg-config 默认搜索路径，避免在 arm64 构建时
+    # 误找到 /usr/local/lib/pkgconfig 下的 x86_64 .pc 文件（如 libsndfile 指向 x86_64 dylib）
+    # 确保 PJSIP 的 pkgconfig 路径始终包含（PJSIP 可能安装在 homebrew 之外的路径）
+    set(_pjsip_pkgconfig "${PJSIP_LIB_DIR}/pkgconfig")
+    if("$ENV{PKG_CONFIG_LIBDIR}" STREQUAL "")
+        # 直接运行 cmake（未经 run.sh）时，自动检测 homebrew 路径
+        if(_is_arm64)
+            if(IS_DIRECTORY "/opt/homebrew/lib/pkgconfig")
+                set(_brew_pkgconfig "/opt/homebrew/lib/pkgconfig")
+            else()
+                set(_brew_pkgconfig "/usr/local/lib/pkgconfig")
+            endif()
+        else()
+            if(IS_DIRECTORY "/usr/local/lib/pkgconfig")
+                set(_brew_pkgconfig "/usr/local/lib/pkgconfig")
+            else()
+                set(_brew_pkgconfig "/opt/homebrew/lib/pkgconfig")
+            endif()
+        endif()
+        set(ENV{PKG_CONFIG_LIBDIR} "${_brew_pkgconfig}:${_pjsip_pkgconfig}")
+    else()
+        # run.sh 已设置 PKG_CONFIG_LIBDIR，确保 PJSIP 路径包含在内
+        if(NOT "$ENV{PKG_CONFIG_LIBDIR}" MATCHES "${_pjsip_pkgconfig}")
+            set(ENV{PKG_CONFIG_LIBDIR} "$ENV{PKG_CONFIG_LIBDIR}:${_pjsip_pkgconfig}")
+        endif()
+    endif()
+    set(ENV{PKG_CONFIG_PATH} "")
     pkg_check_modules(PJPROJECT IMPORTED_TARGET REQUIRED libpjproject)
     # libsndfile：用于将录音的麦克风/对方语音两路单声道临时文件合并为立体声 wav
     pkg_check_modules(SNDFILE IMPORTED_TARGET REQUIRED sndfile)
