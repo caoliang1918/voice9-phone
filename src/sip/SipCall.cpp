@@ -730,7 +730,11 @@ void SipCall::stopRecording()
         const QString micPath = m_micRecordingPath;
         const QString remotePath = m_remoteRecordingPath;
         const QString outPath = m_recordingFilePath;
-        QTimer::singleShot(300, [micPath, remotePath, outPath]() {
+        // 上下文对象用主线程的 CallManager：stopRecording 可能由 PJSIP 传输层回调
+        // 线程触发（如入站 BYE），该线程没有 Qt 事件循环，无上下文的 singleShot 永远
+        // 不会触发、合并丢失（临时文件残留、无最终 wav、History 无播放按钮）。
+        // 指定主线程上下文后，lambda 被排队到主线程事件循环执行，保证合并一定发生
+        QTimer::singleShot(300, &CallManager::instance(), [micPath, remotePath, outPath]() {
             mergeStereoRecording(micPath, remotePath, outPath);
             // 通话结束写历史记录时，合并还没完成，播放按钮当时查不到文件、不会显示；
             // 合并完成后补一次刷新信号，History/Contacts 重新检测文件是否存在

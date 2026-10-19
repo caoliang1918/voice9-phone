@@ -8,6 +8,10 @@ MediaController::MediaController(QObject* parent)
     // SIP 通话状态变化时通知 QML 刷新 hold 按钮（onHold 读取 SipCall 真实状态）
     QObject::connect(&CallManager::instance(), &CallManager::callStateChanged,
                      this, &MediaController::onHoldChanged);
+    // 活跃通话切换（新拨/新来电/挂断切空/转接切换）时同步静音标志，
+    // 避免上一通的静音残留到下一通
+    QObject::connect(&CallManager::instance(), &CallManager::activeCallChanged,
+                     this, &MediaController::syncMuteStatesToActiveCall);
 }
 
 MediaController::~MediaController() = default;
@@ -82,4 +86,26 @@ void MediaController::toggleVideoMute()
 void MediaController::toggleHold()
 {
     setOnHold(!onHold());
+}
+
+void MediaController::syncMuteStatesToActiveCall()
+{
+    // 音频/视频静音读取新活跃 SipCall 的真实状态（新通话默认 false）；
+    // 扬声器没有每通状态，新活跃通话一律视为未静音。
+    // 只在值确实变化时更新并发信号，避免无谓的 QML 刷新。
+    const bool audio = CallManager::instance().isAudioMuted();
+    const bool video = CallManager::instance().isVideoMuted();
+    const bool speaker = false;
+    if (m_audioMuted != audio) {
+        m_audioMuted = audio;
+        emit audioMutedChanged();
+    }
+    if (m_videoMuted != video) {
+        m_videoMuted = video;
+        emit videoMutedChanged();
+    }
+    if (m_speakerMuted != speaker) {
+        m_speakerMuted = speaker;
+        emit speakerMutedChanged();
+    }
 }

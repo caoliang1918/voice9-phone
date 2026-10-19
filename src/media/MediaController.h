@@ -63,6 +63,14 @@ signals:
     void onHoldChanged();
 
 private:
+    /**
+     * @brief 活跃通话切换时，把全局静音标志同步为新通话的真实状态
+     *
+     * 静音是“每通电话”的状态：新通话的 SipCall 默认未静音。若不同步，上一通
+     * 的静音会残留在本单例里，导致下一通一接通按钮就显示静音（实际未静音）。
+     */
+    void syncMuteStatesToActiveCall();
+
     bool m_audioMuted = false;
     bool m_speakerMuted = false;
     bool m_videoMuted = false;
