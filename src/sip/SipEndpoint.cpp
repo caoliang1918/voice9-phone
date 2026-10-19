@@ -19,6 +19,12 @@
 #include <QByteArray>
 #include <QRandomGenerator>
 
+// 版本号单一数据源：由 CMake 的 project(VERSION) 经 VOICE9_VERSION 宏传入；
+// 未经 CMake 构建时（如 IDE 静态分析）回退到默认值
+#ifndef VOICE9_VERSION
+#define VOICE9_VERSION "1.0.0"
+#endif
+
 // 随机生成 1 开头的五位数本地 SIP 端口（10000-19999），避开 5060 等知名端口
 static int randomSipPort()
 {
@@ -122,8 +128,8 @@ bool SipEndpoint::initialize()
                                      | PJMEDIA_ECHO_USE_NOISE_SUPPRESSOR
                                      | PJMEDIA_ECHO_USE_GAIN_CONTROLLER;
 
-        // 用户代理字符串
-        epConfig.uaConfig.userAgent = "Voice9Phone/1.0";
+        // 用户代理字符串（版本号来自 CMake 的 VOICE9_VERSION 宏，与 General 页面显示一致）
+        epConfig.uaConfig.userAgent = "Voice9Phone/" VOICE9_VERSION;
 
         // 所有 PJSIP 事件/回调在主线程处理，由 QTimer 轮询驱动。
         // 使用 libHandleEvents(0) 非阻塞模式，锁持有时间极短，

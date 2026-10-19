@@ -1280,7 +1280,7 @@ Item {
                                 Label {
                                     id: versionLabel
                                     anchors.centerIn: parent
-                                    text: "Version v" + Qt.application.version
+                                    text: "Version " + Qt.application.version
                                     font.pixelSize: 12
                                     color: Theme.textSecondary
                                 }

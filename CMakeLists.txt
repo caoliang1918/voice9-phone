@@ -249,6 +249,15 @@ target_include_directories(Voice9Phone PRIVATE
     ${PJSIP_INCLUDE_DIR}
 )
 
+# ─── 版本号（单一数据源）───────────────────────────────────────────────────────
+# 版本号统一由本文件顶部 project(Voice9Phone VERSION x.y.z) 定义，
+# 经 VOICE9_VERSION 宏传给 C++：main.cpp 应用版本（General 页面显示）、
+# SipEndpoint.cpp 的 SIP User-Agent，以及 Info.plist 的 Bundle 版本。
+# 升级版本只需修改顶部 project() 的 VERSION，无需改动任何其他文件。
+target_compile_definitions(Voice9Phone PRIVATE
+    VOICE9_VERSION="${PROJECT_VERSION}"
+)
+
 # PJSIP 端序配置（认证预发开关需与 PJSIP 库编译时的 config_site.h 保持一致，
 # 避免 sip_auth.h 中条件编译导致的结构体 ABI 不一致）
 target_compile_definitions(Voice9Phone PRIVATE
