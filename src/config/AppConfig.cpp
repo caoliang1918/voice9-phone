@@ -346,6 +346,7 @@ void AppConfig::save()
         acc["password"] = a.password;
         acc["transport"] = a.transport;
         acc["displayName"] = a.displayName;
+        acc["regPeriod"] = a.regPeriod;
         accArray.append(acc);
     }
     obj["sipAccounts"] = accArray;
@@ -451,6 +452,11 @@ void AppConfig::load()
         e.password = acc["password"].toString();
         e.transport = acc["transport"].toString("TCP");
         e.displayName = acc["displayName"].toString();
+        // 注册周期：缺失/非法（<=0）回退默认 300 秒
+        e.regPeriod = acc["regPeriod"].toInt(300);
+        if (e.regPeriod <= 0) {
+            e.regPeriod = 300;
+        }
         if (!e.server.isEmpty() && !e.username.isEmpty()) {
             m_sipAccounts.append(e);
         }

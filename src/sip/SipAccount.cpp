@@ -20,7 +20,8 @@ SipAccount::~SipAccount()
 bool SipAccount::configure(const QString& server,
                            const QString& username, const QString& password,
                            const QString& transport,
-                           const QString& displayName)
+                           const QString& displayName,
+                           int regPeriod)
 {
     // 有活跃通话时禁止重新配置账号，避免 shutdown() 销毁 PJSIP 账号导致 onIncomingCall 回调丢失
     if (CallManager::instance().hasActiveCall()) {
@@ -33,6 +34,7 @@ bool SipAccount::configure(const QString& server,
     m_username = username;
     m_displayName = displayName.trimmed();
     m_transport = transport;
+    m_regPeriod = regPeriod > 0 ? regPeriod : 300;
     m_password = password;
     emit accountInfoChanged();
 
@@ -112,8 +114,8 @@ bool SipAccount::configure(const QString& server,
         accConfig.natConfig.viaRewriteUse = PJ_FALSE;      // 不把 Via 改写为学到的公网地址
         accConfig.natConfig.sipOutboundUse = PJ_FALSE;     // 不加 RFC5626 outbound（;ob/reg-id）标记
 
-        // 注册超时 (秒)
-        accConfig.regConfig.timeoutSec = 300;
+        // 注册周期 (秒)：即 REGISTER 的 Expires/刷新间隔，由账号表单配置，默认 300
+        accConfig.regConfig.timeoutSec = m_regPeriod;
 
         // 注册重试间隔
         accConfig.regConfig.retryIntervalSec = 30;

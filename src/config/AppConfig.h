@@ -83,6 +83,7 @@ public:
         QString password;
         QString transport;
         QString displayName;
+        int regPeriod = 300;   // 注册周期（秒），默认 300，不可为空
     };
 
     QList<SipAccountEntry> sipAccounts() const;

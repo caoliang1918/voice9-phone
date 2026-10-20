@@ -44,7 +44,8 @@ public:
         RegStateRole,        // SipAccount::RegState 枚举值
         RegStateTextRole,
         IsDefaultRole,
-        SipUriRole
+        SipUriRole,
+        RegPeriodRole        // 注册周期（秒）
     };
     Q_ENUM(Roles)
 
@@ -84,7 +85,8 @@ public:
                                    const QString& username,
                                    const QString& password,
                                    const QString& transport = "TCP",
-                                   const QString& displayName = QString());
+                                   const QString& displayName = QString(),
+                                   int regPeriod = 300);
 
     /**
      * @brief 删除账号（注销并移出列表）；删除默认账号时自动切到首个剩余账号
@@ -119,7 +121,8 @@ public:
                                  const QString& username,
                                  const QString& password,
                                  const QString& transport = "TCP",
-                                 const QString& displayName = QString());
+                                 const QString& displayName = QString(),
+                                 int regPeriod = 300);
 
     /**
      * @brief 注销指定账号（保留配置）

@@ -551,6 +551,7 @@ Item {
                                         newPassword.text = ""
                                         newDisplayName.text = ""
                                         newTransport.currentIndex = 1
+                                        newRegPeriod.text = "300"
                                         addForm.visible = true
                                     }
                                 }
@@ -698,6 +699,7 @@ Item {
                                             newPassword.text = password
                                             newDisplayName.text = displayName
                                             newTransport.currentIndex = newTransport.find(transport)
+                                            newRegPeriod.text = regPeriod
                                             addForm.visible = true
                                         }
                                     }
@@ -747,7 +749,6 @@ Item {
 
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                Layout.columnSpan: 2
                                 spacing: 6
                                 Label { text: "Registration address"; font.pixelSize: 12; color: Theme.textSecondary }
                                 SettingsField {
@@ -755,6 +756,20 @@ Item {
                                     Layout.fillWidth: true
                                     hint: "sip.example.com:5060"
                                     maximumLength: 32
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Label { text: "Transport"; font.pixelSize: 12; color: Theme.textSecondary }
+                                ComboBox {
+                                    id: newTransport
+                                    Layout.fillWidth: true
+                                    implicitHeight: 36
+                                    font.pixelSize: 13
+                                    model: ["TCP", "UDP", "TLS"]
+                                    currentIndex: 0
                                 }
                             }
 
@@ -797,14 +812,14 @@ Item {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 6
-                                Label { text: "Transport"; font.pixelSize: 12; color: Theme.textSecondary }
-                                ComboBox {
-                                    id: newTransport
+                                Label { text: "Expires"; font.pixelSize: 12; color: Theme.textSecondary }
+                                SettingsField {
+                                    id: newRegPeriod
                                     Layout.fillWidth: true
-                                    implicitHeight: 36
-                                    font.pixelSize: 13
-                                    model: ["TCP", "UDP", "TLS"]
-                                    currentIndex: 0
+                                    hint: "300"
+                                    text: "300"
+                                    inputMethodHints: Qt.ImhDigitsOnly
+                                    validator: IntValidator { bottom: 1; top: 86400 }
                                 }
                             }
                         }
@@ -830,6 +845,7 @@ Item {
                                 bgColor: Theme.success
                                 enabled: newServer.text !== "" && newUsername.text !== ""
                                          && newPassword.text !== ""
+                                         && (parseInt(newRegPeriod.text) || 0) > 0
                                          && (editingAccountId !== "" || accountManager.count < accountManager.maxAccounts)
                                 onClicked: {
                                     if (editingAccountId !== "") {
@@ -837,19 +853,22 @@ Item {
                                                                  newServer.text, newUsername.text,
                                                                  newPassword.text,
                                                                  newTransport.currentText,
-                                                                 newDisplayName.text)
+                                                                 newDisplayName.text,
+                                                                 parseInt(newRegPeriod.text) || 300)
                                         editingAccountId = ""
                                     } else {
                                         accountManager.addAccount(newServer.text, newUsername.text,
                                                                   newPassword.text,
                                                                   newTransport.currentText,
-                                                                  newDisplayName.text)
+                                                                  newDisplayName.text,
+                                                                  parseInt(newRegPeriod.text) || 300)
                                     }
                                     newServer.text = ""
                                     newUsername.text = ""
                                     newPassword.text = ""
                                     newDisplayName.text = ""
                                     newTransport.currentIndex = 1
+                                    newRegPeriod.text = "300"
                                     addForm.visible = false
                                 }
                             }

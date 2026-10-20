@@ -45,7 +45,8 @@ public:
     bool configure(const QString& server,
                    const QString& username, const QString& password,
                    const QString& transport = "UDP",
-                   const QString& displayName = QString());
+                   const QString& displayName = QString(),
+                   int regPeriod = 300);
 
     /**
      * @brief 注销账户
@@ -84,6 +85,7 @@ public:
     QString server() const { return m_server; }
     QString transport() const { return m_transport; }
     QString password() const { return m_password; }
+    int regPeriod() const { return m_regPeriod; }
 
     // ─── pjsua2::Account 回调 ────────────────────────────────────────────────
 
@@ -122,4 +124,5 @@ private:
     QString m_displayName;
     QString m_transport;
     QString m_password;
+    int m_regPeriod = 300;   // 注册周期（秒）
 };
