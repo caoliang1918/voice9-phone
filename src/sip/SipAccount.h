@@ -40,13 +40,16 @@ public:
      * @param password 密码
      * @param domain   SIP 域
      * @param transport 传输协议 (UDP/TCP/TLS)
-     * @return 是否成功发起注册
+     * @param enabled  是否启用自动注册：false 时创建后不发送 REGISTER，
+     *                 后续由 reregister() 手动发起
+     * @return 是否成功创建账号
      */
     bool configure(const QString& server,
                    const QString& username, const QString& password,
                    const QString& transport = "UDP",
                    const QString& displayName = QString(),
-                   int regPeriod = 300);
+                   int regPeriod = 300,
+                   bool enabled = true);
 
     /**
      * @brief 注销账户
@@ -87,6 +90,12 @@ public:
     QString password() const { return m_password; }
     int regPeriod() const { return m_regPeriod; }
 
+    /**
+     * @brief 注册启用标志（持久化后重启时决定是否自动 REGISTER）
+     */
+    bool enabled() const { return m_enabled; }
+    void setEnabled(bool enabled);
+
     // ─── pjsua2::Account 回调 ────────────────────────────────────────────────
 
     /**
@@ -125,4 +134,6 @@ private:
     QString m_transport;
     QString m_password;
     int m_regPeriod = 300;   // 注册周期（秒）
+    bool m_enabled = true;   // 注册启用标志：false 时 configure 不触发自动 REGISTER
+    bool m_cancelRequested = false;   // 用户主动取消注册标志：抑制在途注册事务的迟到回调
 };

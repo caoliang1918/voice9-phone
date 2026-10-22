@@ -21,7 +21,8 @@ bool SipAccount::configure(const QString& server,
                            const QString& username, const QString& password,
                            const QString& transport,
                            const QString& displayName,
-                           int regPeriod)
+                           int regPeriod,
+                           bool enabled)
 {
     // 有活跃通话时禁止重新配置账号，避免 shutdown() 销毁 PJSIP 账号导致 onIncomingCall 回调丢失
     if (CallManager::instance().hasActiveCall()) {
@@ -36,6 +37,7 @@ bool SipAccount::configure(const QString& server,
     m_transport = transport;
     m_regPeriod = regPeriod > 0 ? regPeriod : 300;
     m_password = password;
+    m_enabled = enabled;
     emit accountInfoChanged();
 
     // 解析 server 中的主机和端口（格式: host 或 host:port）
@@ -120,6 +122,9 @@ bool SipAccount::configure(const QString& server,
         // 注册重试间隔
         accConfig.regConfig.retryIntervalSec = 30;
 
+        // 创建时是否自动发起 REGISTER：用户在设置里关掉开关后，重启时不应自动注册
+        accConfig.regConfig.registerOnAdd = m_enabled ? PJ_TRUE : PJ_FALSE;
+
         // RTP 端口配置（通过 AccountMediaConfig.transportConfig）
         if (AppConfig::instance().audioRtpPort() > 0) {
             accConfig.mediaConfig.transportConfig.port = AppConfig::instance().audioRtpPort();
@@ -157,8 +162,17 @@ bool SipAccount::configure(const QString& server,
         // 应用配置
         this->create(accConfig);
 
-        setRegState(RegState::Registering);
-        LOG_INFO("SIP account configured and created: " + m_sipUri + " -> " + registrarUri);
+        // 启用时才将状态推进到 Registering（PJSIP 会异步发送 REGISTER）；
+        // 禁用时保持 Unregistered，UI 开关直接回显为关
+        m_cancelRequested = !m_enabled;
+        if (m_enabled) {
+            setRegState(RegState::Registering);
+            LOG_INFO("SIP account configured and created: " + m_sipUri + " -> " + registrarUri);
+        } else {
+            setRegState(RegState::Unregistered);
+            LOG_INFO("SIP account configured and created (registration disabled): "
+                     + m_sipUri + " -> " + registrarUri);
+        }
 
         return true;
 
@@ -171,21 +185,35 @@ bool SipAccount::configure(const QString& server,
 
 void SipAccount::unregister()
 {
-    try {
-        if (isValid()) {
-            this->setRegistration(false);
-            setRegState(RegState::Unregistered);
-            LOG_INFO("SIP account unregistered: " + m_sipUri);
-        }
-    } catch (const pjsua2::Error& err) {
-        LOG_ERROR("Failed to unregister SIP account: " + QString::fromStdString(err.reason));
+    if (!isValid()) {
+        return;
     }
+    // 标记主动取消：抑制在途注册事务的迟到回调，避免状态被跳回 Registering/Registered
+    m_cancelRequested = true;
+    try {
+        this->setRegistration(false);
+    } catch (const pjsua2::Error& err) {
+        // 注册进行中时底层可能拒绝/报错，仍按已取消处理，保证 UI 可响应
+        LOG_WARNING("setRegistration(false) failed: " + QString::fromStdString(err.reason));
+    }
+    setRegState(RegState::Unregistered);
+    LOG_INFO("SIP account unregistered: " + m_sipUri);
+}
+
+void SipAccount::setEnabled(bool enabled)
+{
+    if (m_enabled == enabled) {
+        return;
+    }
+    m_enabled = enabled;
+    emit accountInfoChanged();
 }
 
 void SipAccount::reregister()
 {
     try {
         if (isValid()) {
+            m_cancelRequested = false;   // 重新发起注册：恢复接收回调
             setRegState(RegState::Registering);
             this->setRegistration(true);
             LOG_INFO("SIP account re-registering: " + m_sipUri);
@@ -211,6 +239,12 @@ QString SipAccount::regStateText() const
 
 void SipAccount::onRegState(pjsua2::OnRegStateParam& prm)
 {
+    if (m_cancelRequested) {
+        // 用户已主动取消注册：忽略在途事务的迟到回调，保持 Unregistered
+        LOG_INFO("Ignore late onRegState after cancel: " + m_sipUri
+                 + " code=" + QString::number(prm.code));
+        return;
+    }
     if (prm.code >= 200 && prm.code < 300) {
         // 注销时服务器同样回 2xx，但 expiration == 0，需据此区分注册/注销
         if (prm.expiration == 0) {

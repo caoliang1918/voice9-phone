@@ -347,6 +347,7 @@ void AppConfig::save()
         acc["transport"] = a.transport;
         acc["displayName"] = a.displayName;
         acc["regPeriod"] = a.regPeriod;
+        acc["enabled"] = a.enabled;
         accArray.append(acc);
     }
     obj["sipAccounts"] = accArray;
@@ -457,6 +458,8 @@ void AppConfig::load()
         if (e.regPeriod <= 0) {
             e.regPeriod = 300;
         }
+        // 注册启用标志：缺失时默认 true，保持与旧配置行为兼容
+        e.enabled = acc["enabled"].toBool(true);
         if (!e.server.isEmpty() && !e.username.isEmpty()) {
             m_sipAccounts.append(e);
         }

@@ -674,13 +674,20 @@ Item {
                                     // 注册开关
                                     StyledSwitch {
                                         onColor: Theme.success
+                                        // 只读映射 regState：checkable=false 使点击不自动翻转 checked，
+                                        // 避免破坏与 regState 的绑定（否则 Failed 态点击后开关与真实状态脱节、
+                                        // 且 onClicked 读到的 checked 时序不确定导致注册/注销动作错乱或无响应）。
+                                        // 点击时按当前真实状态显式发起动作，状态变化再经绑定回显到开关。
+                                        checkable: false
                                         checked: regState === regStateRegistered
                                                  || regState === regStateRegistering
                                         onClicked: {
                                             if (checked) {
-                                                accountManager.reRegister(accountId)
-                                            } else {
+                                                // 已注册/注册中 → 注销
                                                 accountManager.unregisterAccount(accountId)
+                                            } else {
+                                                // 未注册/失败 → 重新注册
+                                                accountManager.reRegister(accountId)
                                             }
                                         }
                                     }

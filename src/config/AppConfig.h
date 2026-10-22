@@ -84,6 +84,9 @@ public:
         QString transport;
         QString displayName;
         int regPeriod = 300;   // 注册周期（秒），默认 300，不可为空
+        // 是否启用注册：false 表示用户在设置里关掉了该账号的注册开关，
+        // 启动时不应自动 REGISTER（映射到 pjsua2 regConfig.registerOnAdd）
+        bool enabled = true;
     };
 
     QList<SipAccountEntry> sipAccounts() const;

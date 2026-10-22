@@ -45,7 +45,8 @@ public:
         RegStateTextRole,
         IsDefaultRole,
         SipUriRole,
-        RegPeriodRole        // 注册周期（秒）
+        RegPeriodRole,       // 注册周期（秒）
+        EnabledRole          // 注册启用标志（持久化，重启时决定是否自动 REGISTER）
     };
     Q_ENUM(Roles)
 
@@ -79,6 +80,8 @@ public:
 
     /**
      * @brief 添加账号并发起注册（同 id 已存在则重新配置）
+     * @param enabled 是否启用自动注册：false 时创建后不发送 REGISTER，
+     *                供启动时从配置恢复“已关闭”状态的账号使用
      * @return 账号唯一标识；参数不合法返回空串
      */
     Q_INVOKABLE QString addAccount(const QString& server,
@@ -86,7 +89,8 @@ public:
                                    const QString& password,
                                    const QString& transport = "TCP",
                                    const QString& displayName = QString(),
-                                   int regPeriod = 300);
+                                   int regPeriod = 300,
+                                   bool enabled = true);
 
     /**
      * @brief 删除账号（注销并移出列表）；删除默认账号时自动切到首个剩余账号

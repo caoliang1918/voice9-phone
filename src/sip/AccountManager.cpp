@@ -39,6 +39,7 @@ QVariant AccountManager::data(const QModelIndex& index, int role) const
     case IsDefaultRole:     return acc->accountId() == m_defaultAccountId;
     case SipUriRole:        return acc->sipUri();
     case RegPeriodRole:     return acc->regPeriod();
+    case EnabledRole:       return acc->enabled();
     }
     return {};
 }
@@ -57,6 +58,7 @@ QHash<int, QByteArray> AccountManager::roleNames() const
     roles[IsDefaultRole]    = "isDefault";
     roles[SipUriRole]       = "sipUri";
     roles[RegPeriodRole]    = "regPeriod";
+    roles[EnabledRole]      = "enabled";
     return roles;
 }
 
@@ -104,7 +106,8 @@ QString AccountManager::addAccount(const QString& server,
                                    const QString& password,
                                    const QString& transport,
                                    const QString& displayName,
-                                   int regPeriod)
+                                   int regPeriod,
+                                   bool enabled)
 {
     QString srv = server.trimmed();
     QString usr = username.trimmed();
@@ -145,7 +148,7 @@ QString AccountManager::addAccount(const QString& server,
                 emit dataChanged(index(r), index(r),
                                  {AccountIdRole, UsernameRole, DisplayNameRole,
                                   ServerRole, TransportRole, SipUriRole, IsDefaultRole,
-                                  RegPeriodRole});
+                                  RegPeriodRole, EnabledRole});
             }
             // 通知顶部状态栏刷新显示
             emit accountInfoChanged();
@@ -158,7 +161,7 @@ QString AccountManager::addAccount(const QString& server,
         endInsertRows();
     }
 
-    if (!acc->configure(srv, usr, password, transport, displayName, regPeriod)) {
+    if (!acc->configure(srv, usr, password, transport, displayName, regPeriod, enabled)) {
         LOG_ERROR("Add account failed (configure error): " + id);
     }
 
@@ -214,6 +217,9 @@ void AccountManager::reRegister(const QString& accountId)
 {
     SipAccount* acc = findAccount(accountId);
     if (acc) {
+        // 手动重新启用注册：同步持久化标志，重启后保持开启状态
+        acc->setEnabled(true);
+        persist();
         acc->reregister();
     }
 }
@@ -257,10 +263,12 @@ bool AccountManager::editAccount(const QString& oldAccountId,
 
     QString newId = username.trimmed() + "@" + server.trimmed();
     bool wasDefault = (m_defaultAccountId == oldAccountId);
+    // 编辑时保留当前的注册启用标志，避免“保存修改”意外重新启用已关闭的账号
+    const bool keepEnabled = oldAcc->enabled();
 
     if (newId == oldAccountId) {
         // 标识不变：直接重新配置（内部会注销旧注册并重新注册）
-        oldAcc->configure(server, username, password, transport, displayName, regPeriod);
+        oldAcc->configure(server, username, password, transport, displayName, regPeriod, keepEnabled);
     } else {
         // 标识改变：先按原位置移除，再在原位置插入新账号，保持列表顺序
         int row = m_accounts.indexOf(oldAcc);
@@ -289,7 +297,7 @@ bool AccountManager::editAccount(const QString& oldAccountId,
                 emit dataChanged(index(r), index(r),
                                  {AccountIdRole, UsernameRole, PasswordRole, DisplayNameRole,
                                   ServerRole, TransportRole, SipUriRole, IsDefaultRole,
-                                  RegPeriodRole});
+                                  RegPeriodRole, EnabledRole});
             }
             // 通知顶部状态栏刷新显示
             emit accountInfoChanged();
@@ -303,7 +311,7 @@ bool AccountManager::editAccount(const QString& oldAccountId,
         m_accounts.insert(row, acc);
         endInsertRows();
 
-        acc->configure(server, username, password, transport, displayName, regPeriod);
+        acc->configure(server, username, password, transport, displayName, regPeriod, keepEnabled);
 
         // 保持默认账号跟随修改后的新账号
         if (wasDefault) {
@@ -323,6 +331,9 @@ void AccountManager::unregisterAccount(const QString& accountId)
     SipAccount* acc = findAccount(accountId);
     if (acc) {
         acc->unregister();
+        // 持久化“关闭注册”意图，重启后 loadFromConfig 不会自动 REGISTER
+        acc->setEnabled(false);
+        persist();
     }
 }
 
@@ -350,7 +361,8 @@ void AccountManager::loadFromConfig()
     QString defaultId = AppConfig::instance().defaultAccountId();
 
     for (const auto& a : accounts) {
-        addAccount(a.server, a.username, a.password, a.transport, a.displayName, a.regPeriod);
+        addAccount(a.server, a.username, a.password, a.transport, a.displayName,
+                   a.regPeriod, a.enabled);
     }
 
     // 配置中的默认账号若在列表中则采用，否则 addAccount 已把首个设为默认
@@ -371,6 +383,7 @@ void AccountManager::persist() const
         e.transport = acc->transport();
         e.displayName = acc->displayName();
         e.regPeriod = acc->regPeriod();
+        e.enabled = acc->enabled();
         entries.append(e);
     }
     AppConfig::instance().saveSipAccounts(entries, m_defaultAccountId);
