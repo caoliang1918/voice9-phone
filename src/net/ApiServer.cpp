@@ -146,6 +146,10 @@ void ApiServer::handleRequest(QTcpSocket* socket, const QByteArray& method,
         handleHangup(socket);
     } else if (method == "GET" && path == "/api/status") {
         handleStatus(socket);
+    } else if (method == "OPTIONS") {
+        // CORS 预检请求：返回 204 空响应（sendJson 会自动带 CORS 头）
+        QJsonObject empty;
+        sendJson(socket, 204, "No Content", empty);
     } else {
         QJsonObject err;
         err["success"] = false;
@@ -468,6 +472,9 @@ void ApiServer::sendJson(QTcpSocket* socket, int statusCode, const QByteArray& s
     QByteArray response;
     response += "HTTP/1.1 " + QByteArray::number(statusCode) + " " + statusText + "\r\n";
     response += "Content-Type: application/json; charset=utf-8\r\n";
+    response += "Access-Control-Allow-Origin: *\r\n";
+    response += "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n";
+    response += "Access-Control-Allow-Headers: Content-Type\r\n";
     response += "Content-Length: " + QByteArray::number(body.size()) + "\r\n";
     response += "Connection: close\r\n\r\n";
     response += body;
