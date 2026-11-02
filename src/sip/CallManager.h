@@ -66,7 +66,8 @@ public:
 
     Q_INVOKABLE void makeCall(const QString& number, bool videoEnabled = false,
                               const QString& accountId = QString());
-    Q_INVOKABLE void answerCall();
+    Q_INVOKABLE void answerCall(); // QML 兼容：应答当前活跃通话
+    Q_INVOKABLE void answerCallByUsername(const QString& username = QString());
     Q_INVOKABLE void hangupCall();
     Q_INVOKABLE void transferCall(const QString& target);
     Q_INVOKABLE void deflectCall(const QString& target);
@@ -85,6 +86,7 @@ public:
     // ─── 状态查询 ────────────────────────────────────────────────────────────
 
     bool hasActiveCall() const { return m_activeCall != nullptr; }
+    bool hasIncomingCallForUsername(const QString& username) const;
     bool isIncoming() const;
     bool isRinging() const;
     QString remoteNumber() const;

@@ -138,13 +138,47 @@ void CallManager::makeCall(const QString& number, bool videoEnabled,
 
 void CallManager::answerCall()
 {
+    // QML 兼容：应答当前活跃通话
     if (!m_activeCall) {
         LOG_WARNING("No active call to answer");
         return;
     }
-
-    LOG_INFO("CallManager::answerCall() invoked, delegating to SipCall");
+    LOG_INFO("CallManager::answerCall() invoked (QML compat), delegating to SipCall");
     m_activeCall->answerCall();
+}
+
+void CallManager::answerCallByUsername(const QString& username)
+{
+    SipCall* callToAnswer = nullptr;
+
+    if (username.isEmpty()) {
+        // 未指定 username：应答当前活跃通话（向后兼容）
+        callToAnswer = m_activeCall;
+    } else {
+        // 指定 username：在通话池中查找属于该 username 的振铃中来话
+        for (SipCall* call : m_callPool) {
+            if (call->direction() == SipCall::CallDirection::Incoming
+                && call->callState() == SipCall::CallState::Ringing
+                && call->sipAccount()
+                && call->sipAccount()->username() == username) {
+                callToAnswer = call;
+                break;
+            }
+        }
+        if (!callToAnswer) {
+            LOG_WARNING("No incoming ringing call found for username: " + username);
+        }
+    }
+
+    if (!callToAnswer) {
+        LOG_WARNING("No active call to answer");
+        return;
+    }
+
+    LOG_INFO("CallManager::answerCallByUsername() invoked for username: "
+             + (callToAnswer->sipAccount() ? callToAnswer->sipAccount()->username() : "default")
+             + ", delegating to SipCall");
+    callToAnswer->answerCall();
 }
 
 void CallManager::hangupCall()
@@ -371,6 +405,19 @@ QVariantMap CallManager::audioStats()
 }
 
 // ─── 状态查询 ────────────────────────────────────────────────────────────────
+
+bool CallManager::hasIncomingCallForUsername(const QString& username) const
+{
+    for (const SipCall* call : m_callPool) {
+        if (call->direction() == SipCall::CallDirection::Incoming
+            && call->callState() == SipCall::CallState::Ringing
+            && call->sipAccount()
+            && call->sipAccount()->username() == username) {
+            return true;
+        }
+    }
+    return false;
+}
 
 bool CallManager::isIncoming() const
 {

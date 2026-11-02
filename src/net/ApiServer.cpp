@@ -7,8 +7,10 @@
 #include "utils/Logger.h"
 
 #include <QHostAddress>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QUrlQuery>
 #include <QTcpServer>
 #include <QTcpSocket>
 
@@ -132,8 +134,14 @@ void ApiServer::handleRequest(QTcpSocket* socket, const QByteArray& method,
 
     if (method == "POST" && path == "/api/register") {
         handleRegister(socket, body);
+    } else if (method == "DELETE" && path.startsWith("/api/register")) {
+        handleDeleteRegister(socket, path);
+    } else if (method == "POST" && path == "/api/unregister") {
+        handleUnregister(socket, body);
     } else if (method == "POST" && path == "/api/invite") {
         handleInvite(socket, body);
+    } else if (method == "POST" && path == "/api/answer") {
+        handleAnswer(socket, body);
     } else if (method == "POST" && path == "/api/hangup") {
         handleHangup(socket);
     } else if (method == "GET" && path == "/api/status") {
@@ -233,8 +241,83 @@ void ApiServer::handleRegister(QTcpSocket* socket, const QByteArray& body)
     QJsonObject resp;
     resp["success"] = true;
     resp["message"] = "Register initiated";
+    resp["account_id"] = accountId;
     resp["username"] = username;
     resp["server"] = server;
+    resp["transport"] = transport;
+
+    // 查询刚注册账号的当前注册状态
+    if (SipAccount* acc = AccountManager::instance().findAccount(accountId)) {
+        resp["reg_state"] = acc->regStateText();
+    }
+
+    sendJson(socket, 200, "OK", resp);
+}
+
+void ApiServer::handleDeleteRegister(QTcpSocket* socket, const QByteArray& path)
+{
+    // 解析 query 参数：?account_id=xxx@yyy
+    QUrlQuery query(QString::fromUtf8(path.mid(path.indexOf('?'))));
+    QString accountId = query.queryItemValue("account_id").trimmed();
+
+    if (accountId.isEmpty()) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = "Missing query parameter: account_id";
+        sendJson(socket, 400, "Bad Request", err);
+        return;
+    }
+
+    if (!AccountManager::instance().hasAccount(accountId)) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = "Account not found: " + accountId;
+        sendJson(socket, 404, "Not Found", err);
+        return;
+    }
+
+    AccountManager::instance().removeAccount(accountId);
+
+    QJsonObject resp;
+    resp["success"] = true;
+    resp["message"] = "Account removed";
+    sendJson(socket, 200, "OK", resp);
+}
+
+void ApiServer::handleUnregister(QTcpSocket* socket, const QByteArray& body)
+{
+    QJsonParseError parseErr;
+    QJsonDocument doc = QJsonDocument::fromJson(body, &parseErr);
+    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = "Invalid JSON body: " + parseErr.errorString();
+        sendJson(socket, 400, "Bad Request", err);
+        return;
+    }
+
+    QString accountId = doc.object().value("account_id").toString().trimmed();
+    if (accountId.isEmpty()) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = "Missing required field: account_id";
+        sendJson(socket, 400, "Bad Request", err);
+        return;
+    }
+
+    if (!AccountManager::instance().hasAccount(accountId)) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = "Account not found: " + accountId;
+        sendJson(socket, 404, "Not Found", err);
+        return;
+    }
+
+    AccountManager::instance().unregisterAccount(accountId);
+
+    QJsonObject resp;
+    resp["success"] = true;
+    resp["message"] = "Unregister initiated";
     resp["account_id"] = accountId;
     sendJson(socket, 200, "OK", resp);
 }
@@ -260,7 +343,8 @@ void ApiServer::handleInvite(QTcpSocket* socket, const QByteArray& body)
         return;
     }
 
-    QString called = doc.object().value("called").toString().trimmed();
+    QJsonObject obj = doc.object();
+    QString called = obj.value("called").toString().trimmed();
     if (called.isEmpty()) {
         QJsonObject err;
         err["success"] = false;
@@ -269,12 +353,59 @@ void ApiServer::handleInvite(QTcpSocket* socket, const QByteArray& body)
         return;
     }
 
-    CallManager::instance().makeCall(called);
+    // 可选：指定外呼账号；不传则走默认账号（向后兼容）
+    QString accountId = obj.value("account_id").toString().trimmed();
+    CallManager::instance().makeCall(called, false, accountId);
 
     QJsonObject resp;
     resp["success"] = true;
     resp["message"] = "Invite initiated";
     resp["called"] = called;
+    if (!accountId.isEmpty()) {
+        resp["account_id"] = accountId;
+    }
+    sendJson(socket, 200, "OK", resp);
+}
+
+void ApiServer::handleAnswer(QTcpSocket* socket, const QByteArray& body)
+{
+    QJsonObject obj;
+    if (!body.isEmpty()) {
+        QJsonParseError parseErr;
+        QJsonDocument doc = QJsonDocument::fromJson(body, &parseErr);
+        if (parseErr.error == QJsonParseError::NoError && doc.isObject()) {
+            obj = doc.object();
+        }
+    }
+
+    // 可选：指定应答哪个账号的来电（用 username 匹配）；不传则应答当前活跃通话（向后兼容）
+    QString username = obj.value("username").toString().trimmed();
+
+    // 检查是否有可应答的来电
+    bool hasIncomingCall = false;
+    if (username.isEmpty()) {
+        hasIncomingCall = CallManager::instance().hasActiveCall();
+    } else {
+        // 指定 username 时，检查该账号是否有振铃中的来话
+        hasIncomingCall = CallManager::instance().hasIncomingCallForUsername(username);
+    }
+
+    if (!hasIncomingCall) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = username.isEmpty() ? "No active call" : "No incoming call for username: " + username;
+        sendJson(socket, 409, "Conflict", err);
+        return;
+    }
+
+    CallManager::instance().answerCallByUsername(username);
+
+    QJsonObject resp;
+    resp["success"] = true;
+    resp["message"] = "Answer initiated";
+    if (!username.isEmpty()) {
+        resp["username"] = username;
+    }
     sendJson(socket, 200, "OK", resp);
 }
 
@@ -305,9 +436,27 @@ void ApiServer::handleStatus(QTcpSocket* socket)
     resp["reg_state"] = m_app->sipRegStateText();
     resp["username"] = AppConfig::instance().sipUsername();
     resp["server"] = AppConfig::instance().sipServer();
+    resp["transport"] = AppConfig::instance().transport();
     resp["udp_port"] = SipEndpoint::instance().udpPort();
     resp["tcp_port"] = SipEndpoint::instance().tcpPort();
     resp["tls_port"] = SipEndpoint::instance().tlsPort();
+
+    // 多账号列表
+    QJsonArray accounts;
+    const auto& am = AccountManager::instance();
+    for (int i = 0; i < am.count(); ++i) {
+        QJsonObject acc;
+        acc["account_id"] = am.accountIdAt(i);
+        acc["username"] = am.data(am.index(i), AccountManager::UsernameRole).toString();
+        acc["display_name"] = am.data(am.index(i), AccountManager::DisplayNameRole).toString();
+        acc["server"] = am.data(am.index(i), AccountManager::ServerRole).toString();
+        acc["transport"] = am.data(am.index(i), AccountManager::TransportRole).toString();
+        acc["reg_state"] = am.data(am.index(i), AccountManager::RegStateTextRole).toString();
+        acc["is_default"] = am.data(am.index(i), AccountManager::IsDefaultRole).toBool();
+        accounts.append(acc);
+    }
+    resp["accounts"] = accounts;
+
     sendJson(socket, 200, "OK", resp);
 }
 

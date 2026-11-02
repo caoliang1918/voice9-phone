@@ -42,15 +42,19 @@
 
 ### HTTP API（外部控制）
 
-- 内置轻量 HTTP 服务（端口 **5070**，仅监听本机 localhost），供外部工具驱动注册与呼叫：
+- 内置轻量 HTTP 服务（端口 **5070**，仅监听本机 localhost），供外部工具驱动注册与呼叫，支持多账号管理：
 
 | 接口 | 方法 | 说明 |
 |---|---|---|
-| `/api/register` | POST | 注册账号，body：`{"username", "display_name", "secret", "domian"}`（写入配置并走设置页同一注册链路） |
-| `/api/status` | GET | 查询注册状态、账号、服务器及本地 UDP/TCP 端口 |
-| `/api/invite` | POST | 发起外呼，body：`{"called": "号码"}`，未注册时返回 409 |
+| `/api/register` | POST | 注册/更新账号，body：`{"username", "display_name", "secret", "domain", "transport"}`（兼容 `domian`/`protocol`/`protocal`），返回 `account_id`、`transport`、`reg_state` |
+| `/api/register` | DELETE | 删除指定账号，query：`?account_id=username@server` |
+| `/api/unregister` | POST | 注销指定账号的 REGISTER（保留账号配置），body：`{"account_id": "username@server"}` |
+| `/api/invite` | POST | 发起外呼，body：`{"called": "号码", "account_id": "可选，不传走默认账号"}`，未注册时返回 409 |
+| `/api/answer` | POST | 应答来电，body：`{"username": "可选，不传应答当前活跃通话"}`，无来电时返回 409 |
 | `/api/hangup` | POST | 挂断当前通话，无活动通话时返回 409 |
+| `/api/status` | GET | 查询所有账号注册状态列表（`accounts` 数组）、本地 UDP/TCP 端口，顶层保留 `registered`/`username`/`server` 等兼容字段 |
 
+- 账号唯一标识为 `account_id`（格式 `username@server`），在 register 响应和 status 的 accounts 数组中返回
 - 基于 QTcpServer 手写 HTTP/1.1 解析（Content-Length 定长），不引入额外依赖；
   统一返回 JSON（`success` + `message`）
 
@@ -297,8 +301,8 @@ voice9-phone/
   日志 `~/Documents/voice9-phone/logs/`，录音 `~/Documents/voice9-phone/record/`
 - **随机本地端口**：SIP 传输层不使用固定 5060，每次启动在 10000~19999 随机选端口，
   `transportCreate` 失败时换新端口重试，实际绑定端口可通过 `/api/status` 查询
-- **内置 HTTP API**：`ApiServer`（QTcpServer）提供 register/status/invite/hangup 四个 JSON 接口，
-  复用 `Application::registerSipAccount` / `CallManager::makeCall` 等既有链路，不另起线程
+- **内置 HTTP API**：`ApiServer`（QTcpServer）提供 register/unregister/invite/answer/hangup/status 六个 JSON 接口，
+  支持多账号管理（通过 `account_id` 区分），复用 `AccountManager` / `CallManager` 既有链路，不另起线程
 - **动态编解码器管理**：`SipCall` 类提供 `saveVideoCodecPriorities()` / `disableVideoCodecs()` /
   `restoreVideoCodecPriorities()` 三个方法，音频通话时临时禁用视频编解码器（H.264/VP8/VP9），
   确保 SDP 不包含视频 codec，与纯音频终端兼容；通话发起后立即恢复原始优先级，不影响后续视频通话
