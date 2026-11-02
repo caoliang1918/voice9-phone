@@ -304,10 +304,12 @@ Rectangle {
                     text: {
                         var num = callManager.remoteNumber
                         if (num === "") return ""
-                        // 从默认账号 ID（username@server:port）中提取 server:port
-                        var defaultId = accountManager.defaultAccountId
-                        var server = defaultId.indexOf('@') >= 0
-                                   ? defaultId.substring(defaultId.indexOf('@') + 1)
+                        // 从通话所属账号 ID（username@server:port）中提取 server:port；
+                        // 多账号下来电可能落在非默认账号，不能用默认账号拼接
+                        var accId = callManager.activeCallAccountId
+                        if (accId === "") accId = accountManager.defaultAccountId
+                        var server = accId.indexOf('@') >= 0
+                                   ? accId.substring(accId.indexOf('@') + 1)
                                    : ""
                         return "sip:" + num + "@" + server
                     }

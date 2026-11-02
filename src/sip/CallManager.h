@@ -43,6 +43,9 @@ class CallManager : public QObject
     Q_PROPERTY(bool    isRinging        READ isRinging        NOTIFY callStateChanged)
     Q_PROPERTY(QString remoteNumber     READ remoteNumber     NOTIFY activeCallChanged)
     Q_PROPERTY(QString remoteName       READ remoteName       NOTIFY activeCallChanged)
+    // 当前通话所属账号 ID（username@server:port）：多账号下来电可能落在非默认账号，
+    // UI 展示 SIP URI 时必须用它而非默认账号
+    Q_PROPERTY(QString activeCallAccountId READ activeCallAccountId NOTIFY activeCallChanged)
     Q_PROPERTY(int     callDuration     READ callDuration     NOTIFY callDurationChanged)
     Q_PROPERTY(bool    isOnHold         READ isOnHold         NOTIFY callStateChanged)
     Q_PROPERTY(bool    isAudioMuted     READ isAudioMuted     NOTIFY callStateChanged)
@@ -91,6 +94,7 @@ public:
     bool isRinging() const;
     QString remoteNumber() const;
     QString remoteName() const;
+    QString activeCallAccountId() const;
     int callDuration() const;
     bool isOnHold() const;
     bool isAudioMuted() const;

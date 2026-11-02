@@ -439,6 +439,13 @@ QString CallManager::remoteName() const
     return m_activeCall ? m_activeCall->remoteName() : QString();
 }
 
+QString CallManager::activeCallAccountId() const
+{
+    // 通话所属账号（来电可能落在非默认账号），无活跃通话返回空串
+    return (m_activeCall && m_activeCall->sipAccount())
+               ? m_activeCall->sipAccount()->accountId() : QString();
+}
+
 int CallManager::callDuration() const
 {
     return m_activeCall ? m_activeCall->durationSeconds() : 0;
