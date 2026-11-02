@@ -209,7 +209,14 @@ void ApiServer::handleRegister(QTcpSocket* socket, const QByteArray& body)
     }
 
     // 多账号：走 AccountManager 新增/更新账号（同 username@server 覆盖重配）
+    // 兼容多种字段名："transport"（标准）、"protocal"（客户端历史拼写）、"protocol"
     QString transport = obj.value("transport").toString().trimmed();
+    if (transport.isEmpty()) {
+        transport = obj.value("protocol").toString().trimmed();
+    }
+    if (transport.isEmpty()) {
+        transport = obj.value("protocal").toString().trimmed();
+    }
     if (transport.isEmpty()) {
         transport = "TCP";
     }
