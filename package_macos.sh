@@ -25,7 +25,7 @@ log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 # ── 架构与路径（与 run.sh 相同的检测逻辑）────────────────────────────────
 HOST_ARCH="$(uname -m)"
 if [ "$HOST_ARCH" = "arm64" ]; then
-    PJSIP_INSTALL="install-arm64"
+    PJSIP_INSTALL="install"
     QT_CMAKE_PREFIX="/opt/homebrew/opt/qt"
     ARCH_FLAG="-DCMAKE_OSX_ARCHITECTURES=arm64"
 else
