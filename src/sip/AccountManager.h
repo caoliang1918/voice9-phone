@@ -93,7 +93,10 @@ public:
                                    bool enabled = true);
 
     /**
-     * @brief 删除账号（注销并移出列表）；删除默认账号时自动切到首个剩余账号
+     * @brief 删除账号（先向服务端注销，再移出列表）；删除默认账号时自动切到首个剩余账号
+     *
+     * 对象不会在 removeAccount() 返回前销毁：必须等 Expires=0 的 REGISTER
+     * 发出并到达最终状态（确认或超时）后才能释放，否则服务端仍显示在线
      */
     Q_INVOKABLE void removeAccount(const QString& accountId);
 
@@ -156,10 +159,22 @@ signals:
 
 private:
     explicit AccountManager(QObject* parent = nullptr);
+    ~AccountManager() override;
 
     void setDefaultAccountId(const QString& accountId);
     void persist() const;
 
+    /**
+     * @brief 把账号转入“待销毁”列表并发起注销，等 readyForDeletion() 再释放
+     */
+    void retireAccount(SipAccount* acc);
+
+    /**
+     * @brief 注销已到最终状态，销毁对象（重复调用安全）
+     */
+    void destroyRetiredAccount(SipAccount* acc);
+
     QList<SipAccount*> m_accounts;
+    QList<SipAccount*> m_retiringAccounts;   // 已移出列表、等待注销确认后销毁
     QString m_defaultAccountId;
 };

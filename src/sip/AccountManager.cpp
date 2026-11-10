@@ -14,6 +14,18 @@ AccountManager::AccountManager(QObject* parent)
 {
 }
 
+AccountManager::~AccountManager()
+{
+    // 退出时仍有账号在等注销确认：直接释放，避免泄漏（与 m_accounts 随
+    // QObject 父子关系销毁的既有行为一致）
+    const QList<SipAccount*> retiring = m_retiringAccounts;
+    m_retiringAccounts.clear();
+    for (SipAccount* acc : retiring) {
+        disconnect(acc, nullptr, this, nullptr);
+        delete acc;
+    }
+}
+
 // ─── 模型接口 ─────────────────────────────────────────────────────────────────
 
 int AccountManager::rowCount(const QModelIndex& parent) const
@@ -199,8 +211,9 @@ void AccountManager::removeAccount(const QString& accountId)
     m_accounts.removeAt(row);
     endRemoveRows();
 
-    // 注销并销毁（SipAccount 析构会 unregister）
-    delete acc;
+    // 先转入待销毁列表发起注销，不能在此直接 delete：析构会走 pjsua_acc_del，
+    // 强制取消在途的 Expires=0 REGISTER，服务端收不到注销报文会一直保持在线
+    retireAccount(acc);
 
     if (m_defaultAccountId == accountId) {
         setDefaultAccountId(m_accounts.isEmpty() ? QString()
@@ -279,7 +292,8 @@ bool AccountManager::editAccount(const QString& oldAccountId,
         beginRemoveRows(QModelIndex(), row, row);
         m_accounts.removeAt(row);
         endRemoveRows();
-        delete oldAcc;
+        // 旧账号同样先注销再销毁，避免服务端残留旧注册
+        retireAccount(oldAcc);
 
         SipAccount* acc = new SipAccount(this);
         connect(acc, &SipAccount::regStateChanged, this, [this, acc]() {
@@ -324,6 +338,35 @@ bool AccountManager::editAccount(const QString& oldAccountId,
     emit accountRegStateChanged();
     emit defaultAccountRegStateChanged();
     return true;
+}
+
+// ─── 账号延迟销毁（保证注销 REGISTER 真正送达服务端）─────────────────────
+
+void AccountManager::retireAccount(SipAccount* acc)
+{
+    if (!acc || m_retiringAccounts.contains(acc)) {
+        return;
+    }
+    m_retiringAccounts.append(acc);
+
+    // 先连接再发起：账号本就未注册时 unregisterForDeletion() 会同步 emit
+    connect(acc, &SipAccount::readyForDeletion, this, [this, acc]() {
+        destroyRetiredAccount(acc);
+    });
+    acc->unregisterForDeletion();
+}
+
+void AccountManager::destroyRetiredAccount(SipAccount* acc)
+{
+    // 不在列表说明已销毁（确认与超时兜底可能都触发），避免重复 delete
+    if (!m_retiringAccounts.removeOne(acc)) {
+        return;
+    }
+    disconnect(acc, nullptr, this, nullptr);
+    LOG_INFO("SIP account destroyed after unregistration: " + acc->accountId());
+    // deleteLater：本函数由 acc 自己 emit 的 readyForDeletion() 触发，
+    // 直接 delete 会让 emit 之后的调用栈访问已析构对象
+    acc->deleteLater();
 }
 
 void AccountManager::unregisterAccount(const QString& accountId)

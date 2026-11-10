@@ -5,6 +5,8 @@
 #include "config/AppConfig.h"
 #include "utils/Logger.h"
 
+#include <QTimer>
+
 SipAccount::SipAccount(QObject* parent)
     : QObject(parent)
     , pjsua2::Account()
@@ -183,21 +185,81 @@ bool SipAccount::configure(const QString& server,
     }
 }
 
-void SipAccount::unregister()
+bool SipAccount::unregister()
 {
     if (!isValid()) {
-        return;
+        return false;
     }
     // 标记主动取消：抑制在途注册事务的迟到回调，避免状态被跳回 Registering/Registered
     m_cancelRequested = true;
+    bool submitted = false;
     try {
         this->setRegistration(false);
+        submitted = true;
     } catch (const pjsua2::Error& err) {
         // 注册进行中时底层可能拒绝/报错，仍按已取消处理，保证 UI 可响应
         LOG_WARNING("setRegistration(false) failed: " + QString::fromStdString(err.reason));
     }
     setRegState(RegState::Unregistered);
     LOG_INFO("SIP account unregistered: " + m_sipUri);
+    return submitted;
+}
+
+void SipAccount::shutdownNow()
+{
+    if (!isValid()) {
+        return;
+    }
+    // shutdown() 会删除 PJSUA-LIB 中的账号，之后的注册回调不会再到达
+    try {
+        this->shutdown();
+    } catch (const pjsua2::Error& err) {
+        LOG_WARNING("Account shutdown failed: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipAccount::unregisterForDeletion()
+{
+    // 未建立过注册（或账号已失效）：服务端没有本端绑定，无需等待可直接释放。
+    // RegistrationFailed 也要等：可能是注册刷新失败，服务端绑定仍在
+    const bool mayHaveServerBinding = m_regState != RegState::Unregistered;
+    if (!isValid() || !mayHaveServerBinding) {
+        shutdownNow();
+        emit readyForDeletion();
+        return;
+    }
+
+    m_deleting = true;
+    // 发出 Expires=0 的 REGISTER，最终响应异步回到 onRegState()
+    if (!unregister()) {
+        // 底层没有注册会话可取消（或提交失败），不会有任何回调，直接释放
+        m_deleting = false;
+        shutdownNow();
+        emit readyForDeletion();
+        return;
+    }
+    LOG_INFO("SIP account deletion scheduled, waiting unregister confirmation: " + m_sipUri);
+
+    // 超时兜底：服务端不响应或注销失败时也要释放账号，不能一直占着 PJSIP 账号
+    QTimer::singleShot(kUnregWaitMs, this, [this]() {
+        if (!m_deleting) {
+            return;
+        }
+        m_deleting = false;
+        LOG_WARNING("Unregister confirmation timeout, destroying account anyway: " + m_sipUri);
+        shutdownNow();
+        emit readyForDeletion();
+    });
+}
+
+void SipAccount::finishDeletionAsync()
+{
+    // 注销确认是在 pjsua 的注册回调栈内到达的，此时 regc 本身仍在被使用，
+    // 不能在这里 shutdown()（会销毁 regc），推迟到下一轮事件循环再关闭并交回持有者
+    QTimer::singleShot(0, this, [this]() {
+        shutdownNow();
+        emit readyForDeletion();
+    });
 }
 
 void SipAccount::setEnabled(bool enabled)
@@ -243,6 +305,13 @@ void SipAccount::onRegState(pjsua2::OnRegStateParam& prm)
         // 用户已主动取消注册：忽略在途事务的迟到回调，保持 Unregistered
         LOG_INFO("Ignore late onRegState after cancel: " + m_sipUri
                  + " code=" + QString::number(prm.code));
+        // 删除账号时等到服务端确认注销（2xx 且 expiration 为 0）才销毁对象，
+        // 此时在途事务已完成，不会再被 pjsua_acc_del 强制取消
+        if (m_deleting && prm.code >= 200 && prm.code < 300 && prm.expiration == 0) {
+            m_deleting = false;
+            LOG_INFO("Server confirmed unregistration, account ready for deletion: " + m_sipUri);
+            finishDeletionAsync();
+        }
         return;
     }
     if (prm.code >= 200 && prm.code < 300) {
