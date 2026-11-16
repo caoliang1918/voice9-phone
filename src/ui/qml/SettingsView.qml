@@ -28,7 +28,8 @@ Item {
         { label: "Audio",    icon: "audio",    desc: "Devices, levels and ring tone" },
         { label: "Video",    icon: "video",    desc: "Camera selection" },
         { label: "Network",  icon: "network",  desc: "DTMF, encryption, ports and codecs" },
-        { label: "General",  icon: "general",  desc: "Auto answer and app behaviour" }
+        { label: "General",  icon: "general",  desc: "Auto answer and app behaviour" },
+        { label: "License",  icon: "general",  desc: "Authorization and activation" }
     ]
 
     // ─── 铃声文件路径解析 ─────────────────────────────────────────
@@ -1371,6 +1372,324 @@ Item {
                     }
                 }
             }
+
+            // ════════════════════════════════════════════════════════
+            // 5: License
+            // ════════════════════════════════════════════════════════
+            Flickable {
+                contentHeight: licensePage.implicitHeight + 64
+                clip: true
+                ScrollBar.vertical: ScrollBar {}
+
+                ColumnLayout {
+                    id: licensePage
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 32
+                    spacing: 20
+
+                    PageHeader {
+                        title: "License"
+                        description: "Authorization and activation."
+
+                        actions: [
+                            // 授权状态指示
+                            Rectangle {
+                                implicitWidth: licenseStatusLabel.implicitWidth + 20
+                                implicitHeight: 26
+                                radius: 13
+                                color: licenseManager.licensed
+                                       ? (licenseManager.expired ? Theme.warning + "22" : Theme.success + "22")
+                                       : Theme.danger + "22"
+                                border.width: 1
+                                border.color: licenseManager.licensed
+                                              ? (licenseManager.expired ? Theme.warning : Theme.success)
+                                              : Theme.danger
+
+                                Label {
+                                    id: licenseStatusLabel
+                                    anchors.centerIn: parent
+                                    text: licenseManager.statusText
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    color: licenseManager.licensed
+                                           ? (licenseManager.expired ? Theme.warning : Theme.success)
+                                           : Theme.danger
+                                }
+                            }
+                        ]
+                    }
+
+                    // 机器码卡片（明文 + 可扫描二维码，不设复制按钮）
+                    SettingsCard {
+                        title: "Machine ID"
+                        subtitle: "Provide this ID to your administrator to obtain an activation code, or scan the QR code."
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 20
+                            Layout.rightMargin: 20
+                            Layout.topMargin: 4
+                            Layout.bottomMargin: 20
+                            spacing: 16
+
+                            // 明文机器码：可点选后手动复制（Cmd/Ctrl+C），不再提供 Copy 按钮
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 42
+                                radius: 6
+                                color: Theme.cardHover
+                                border.color: Theme.divider
+                                border.width: 1
+
+                                TextInput {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    horizontalAlignment: TextInput.AlignHCenter
+                                    text: licenseManager.machineId
+                                    readOnly: true
+                                    selectByMouse: true
+                                    font.family: "monospace"
+                                    font.pixelSize: 15
+                                    font.letterSpacing: 1
+                                    color: Theme.textPrimary
+                                }
+                            }
+
+                            // 机器码二维码（白底，供扫码导出）
+                            Rectangle {
+                                Layout.alignment: Qt.AlignHCenter
+                                Layout.preferredWidth: 168
+                                Layout.preferredHeight: 168
+                                radius: 8
+                                color: "white"
+                                border.color: Theme.divider
+                                border.width: 1
+
+                                Canvas {
+                                    id: machineIdQr
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    property var rows: licenseManager.machineIdQrMatrix()
+                                    property int count: rows ? rows.length : 0
+                                    onCountChanged: requestPaint()
+                                    onWidthChanged: requestPaint()
+                                    onHeightChanged: requestPaint()
+                                    Component.onCompleted: requestPaint()
+                                    onPaint: {
+                                        var ctx = getContext("2d");
+                                        ctx.clearRect(0, 0, width, height);
+                                        ctx.fillStyle = "#ffffff";
+                                        ctx.fillRect(0, 0, width, height);
+                                        if (count === 0) return;
+                                        var n = count;
+                                        var cell = Math.floor(Math.min(width, height) / n);
+                                        if (cell < 1) cell = 1;
+                                        var grid = cell * n;
+                                        var ox = Math.floor((width - grid) / 2);
+                                        var oy = Math.floor((height - grid) / 2);
+                                        ctx.fillStyle = "#000000";
+                                        for (var y = 0; y < n; y++) {
+                                            var row = rows[y];
+                                            for (var x = 0; x < n; x++) {
+                                                if (row.charAt(x) === "1")
+                                                    ctx.fillRect(ox + x * cell, oy + y * cell, cell, cell);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                visible: machineIdQr.count > 0
+                                text: "Scan to read the Machine ID"
+                                font.pixelSize: 11
+                                color: Theme.textSecondary
+                            }
+                        }
+                    }
+
+                    // 授权管理卡片
+                    SettingsCard {
+                        visible: licenseManager.licensed
+                        title: "License Information"
+
+                        SettingsRow {
+                            title: "License tier"
+                            description: licenseManager.tier === "pro" ? "Professional edition with all features" : "Basic edition with core features"
+                            last: !licenseManager.expired
+
+                            Label {
+                                text: licenseManager.tier === "pro" ? "Pro" : "Basic"
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: licenseManager.tier === "pro" ? Theme.accent : Theme.textSecondary
+                            }
+                        }
+
+                        SettingsRow {
+                            visible: !licenseManager.expired
+                            title: "Expiration date"
+                            description: "License validity period"
+                            last: true
+
+                            Label {
+                                text: licenseManager.expireDate
+                                font.pixelSize: 13
+                                font.family: "monospace"
+                                color: licenseManager.expired ? Theme.danger : Theme.textPrimary
+                            }
+                        }
+                    }
+
+                    // 过期警告
+                    SettingsCard {
+                        visible: licenseManager.expired
+                        title: "License Expired"
+                        subtitle: "Your license has expired. The software is now running in degraded mode with limited features."
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.margins: 20
+                            height: 60
+                            radius: 8
+                            color: Theme.warning + "11"
+                            border.width: 1
+                            border.color: Theme.warning
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 12
+                                spacing: 4
+
+                                Label {
+                                    text: "⚠ License Expired"
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    color: Theme.warning
+                                }
+
+                                Label {
+                                    text: "Basic calling features are still available. To restore full functionality, please renew your license."
+                                    font.pixelSize: 12
+                                    color: Theme.textSecondary
+                                    wrapMode: Label.Wrap
+                                    Layout.fillWidth: true
+                                }
+                            }
+                        }
+                    }
+
+                    // 操作按钮
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        Item { Layout.fillWidth: true }
+
+                        Button {
+                            visible: licenseManager.licensed
+                            text: "Deactivate"
+                            flat: true
+                            Material.foreground: Theme.danger
+                            onClicked: deactivateConfirmDialog.open()
+                        }
+
+                        PrimaryButton {
+                            text: licenseManager.licensed ? "Update License" : "Activate"
+                            icon.source: "qrc:/icons/check.svg"
+                            icon.width: 16
+                            icon.height: 16
+                            onClicked: licenseDialog.open()
+                        }
+                    }
+
+                    // 未授权提示
+                    Item {
+                        visible: !licenseManager.licensed
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 200
+
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            spacing: 12
+
+                            Label {
+                                text: "Not Licensed"
+                                font.pixelSize: 18
+                                font.weight: Font.DemiBold
+                                color: Theme.textMuted
+                                Layout.alignment: Qt.AlignHCenter
+                            }
+
+                            Label {
+                                text: "Copy the Machine ID above and provide it to your administrator to receive an activation code."
+                                font.pixelSize: 13
+                                color: Theme.textSecondary
+                                wrapMode: Label.Wrap
+                                horizontalAlignment: Label.AlignHCenter
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: 400
+                            }
+
+                            PrimaryButton {
+                                text: "Enter Activation Code"
+                                Layout.alignment: Qt.AlignHCenter
+                                onClicked: licenseDialog.open()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 激活对话框
+    LicenseDialog {
+        id: licenseDialog
+        parent: settingsView
+        onActivated: {
+            licenseDialog.close()
+        }
+    }
+
+    // 反激活确认对话框
+    Dialog {
+        id: deactivateConfirmDialog
+        title: "Confirm Deactivation"
+        modal: true
+        standardButtons: Dialog.Yes | Dialog.No
+        width: 400
+        padding: 20
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 12
+
+            Label {
+                text: "Are you sure you want to deactivate the license?"
+                font.pixelSize: 14
+                wrapMode: Label.Wrap
+                Layout.fillWidth: true
+            }
+
+            Label {
+                text: "The software will revert to basic mode with limited features."
+                font.pixelSize: 12
+                color: Theme.textSecondary
+                wrapMode: Label.Wrap
+                Layout.fillWidth: true
+            }
+        }
+
+        onAccepted: {
+            licenseManager.deactivate()
         }
     }
 

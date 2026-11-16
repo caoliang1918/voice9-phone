@@ -1,6 +1,7 @@
 #include "AppConfig.h"
 #include "utils/Logger.h"
 #include "utils/StorageManager.h"
+#include "license/LicenseManager.h"
 
 AppConfig::AppConfig(QObject* parent)
     : QObject(parent)
@@ -89,6 +90,12 @@ void AppConfig::setAutoAnswerDelay(int delay)
 
 void AppConfig::setRecordingEnabled(bool enabled)
 {
+    // 授权检查：basic 等级不允许启用录音
+    if (enabled && !LicenseManager::instance().isFeatureEnabled("recording")) {
+        LOG_WARNING("Call recording requires pro license");
+        return;
+    }
+
     if (m_recordingEnabled != enabled) {
         m_recordingEnabled = enabled;
         emit recordingEnabledChanged();
@@ -160,6 +167,12 @@ void AppConfig::setVideoCaptureDevice(int device)
 
 void AppConfig::setEnableG729(bool enabled)
 {
+    // 授权检查：basic 等级不允许启用 G729
+    if (enabled && !LicenseManager::instance().isFeatureEnabled("g729")) {
+        LOG_WARNING("G729 codec requires pro license");
+        return;
+    }
+
     if (m_enableG729 != enabled) {
         m_enableG729 = enabled;
         emit enableG729Changed();
@@ -169,6 +182,12 @@ void AppConfig::setEnableG729(bool enabled)
 
 void AppConfig::setEnableH264(bool enabled)
 {
+    // 授权检查：basic 等级不允许启用 H264
+    if (enabled && !LicenseManager::instance().isFeatureEnabled("h264")) {
+        LOG_WARNING("H264 codec requires pro license");
+        return;
+    }
+
     if (m_enableH264 != enabled) {
         m_enableH264 = enabled;
         emit enableH264Changed();

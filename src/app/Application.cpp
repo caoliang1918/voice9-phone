@@ -51,6 +51,9 @@ bool Application::initialize()
     // 2. 加载配置
     AppConfig::instance().load();
 
+    // 2.5 初始化授权管理器
+    LicenseManager::instance().initialize();
+
     // 3. 初始化 PJSIP
     if (!SipEndpoint::instance().initialize()) {
         LOG_ERROR("Failed to initialize PJSIP endpoint");
@@ -96,6 +99,7 @@ void Application::registerQmlTypes(QQmlApplicationEngine& engine)
     engine.rootContext()->setContextProperty("app", &Application::instance());
     engine.rootContext()->setContextProperty("callManager", &CallManager::instance());
     engine.rootContext()->setContextProperty("appConfig", &AppConfig::instance());
+    engine.rootContext()->setContextProperty("licenseManager", &LicenseManager::instance());
     engine.rootContext()->setContextProperty("accountManager", &AccountManager::instance());
     engine.rootContext()->setContextProperty("audioDeviceManager", &AudioDeviceManager::instance());
     engine.rootContext()->setContextProperty("videoDeviceManager", &VideoDeviceManager::instance());

@@ -16,8 +16,73 @@ Rectangle {
         color: Theme.divider
     }
 
+    // 授权过期提示条
+    Rectangle {
+        id: licenseWarningBar
+        visible: licenseManager.expired
+        anchors.top: parent.top
+        width: parent.width
+        height: 32
+        color: Theme.warning + "22"
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            spacing: 8
+
+            Label {
+                text: "⚠"
+                font.pixelSize: 14
+                color: Theme.warning
+            }
+
+            Label {
+                text: "License expired — some features are limited"
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+                color: Theme.warning
+                Layout.fillWidth: true
+            }
+
+            Button {
+                text: "Renew"
+                flat: true
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+                Material.foreground: Theme.warning
+                implicitHeight: 24
+                onClicked: {
+                    // 跳转到设置页的 License 分区
+                    var appWindow = Window.window
+                    if (appWindow && appWindow.contentItem) {
+                        // 查找主窗口的 StackLayout 并切换到设置页
+                        var root = appWindow.contentItem
+                        while (root && root.objectName !== "mainStack") {
+                            root = root.parent
+                        }
+                        if (root) {
+                            root.currentIndex = 3 // Settings 是第 4 个页
+                        }
+                    }
+                }
+            }
+        }
+
+        // 与下方内容的分隔线
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 1
+            color: Theme.warning + "44"
+        }
+    }
+
     RowLayout {
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: licenseWarningBar.visible ? licenseWarningBar.bottom : parent.top
+        anchors.bottom: parent.bottom
         anchors.leftMargin: 16
         anchors.rightMargin: 16
         spacing: 12

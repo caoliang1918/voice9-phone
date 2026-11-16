@@ -12,6 +12,7 @@
 #include "media/VideoDeviceManager.h"
 #include "media/MediaController.h"
 #include "config/AppConfig.h"
+#include "license/LicenseManager.h"
 
 class ApiServer;
 class TrayManager;
@@ -28,6 +29,7 @@ class Application : public QObject
 
     Q_PROPERTY(SipAccount*   account          READ account          NOTIFY sipRegisteredChanged)
     Q_PROPERTY(AppConfig*    config           READ config           CONSTANT)
+    Q_PROPERTY(LicenseManager* license        READ license          CONSTANT)
     Q_PROPERTY(bool          sipRegistered    READ sipRegistered    NOTIFY sipRegisteredChanged)
     Q_PROPERTY(int           sipRegState      READ sipRegState      NOTIFY sipRegisteredChanged)
     Q_PROPERTY(QString       sipRegStateText  READ sipRegStateText  NOTIFY sipRegisteredChanged)
@@ -65,6 +67,7 @@ public:
 
     SipAccount* account() const;
     AppConfig* config() { return &AppConfig::instance(); }
+    LicenseManager* license() { return &LicenseManager::instance(); }
     bool sipRegistered() const;
     int sipRegState() const;
     QString sipRegStateText() const;

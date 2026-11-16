@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Voice9Phone VERSION 1.0.0 LANGUAGES CXX C)
+project(Voice9Phone VERSION 1.2.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -176,9 +176,12 @@ set(SOURCES
     src/net/ApiServer.cpp
     src/utils/Logger.cpp
     src/utils/StorageManager.cpp
+    src/utils/QrCode.cpp
     src/ui/TrayManager.cpp
     src/ui/models/CallHistoryModel.cpp
     src/ui/models/ContactsModel.cpp
+    src/license/CryptoUtils.cpp
+    src/license/LicenseManager.cpp
 )
 
 set(HEADERS
@@ -195,9 +198,12 @@ set(HEADERS
     src/net/ApiServer.h
     src/utils/Logger.h
     src/utils/StorageManager.h
+    src/utils/QrCode.h
     src/ui/TrayManager.h
     src/ui/models/CallHistoryModel.h
     src/ui/models/ContactsModel.h
+    src/license/CryptoUtils.h
+    src/license/LicenseManager.h
 )
 
 set(QML_FILES
@@ -215,6 +221,7 @@ set(QML_FILES
     src/ui/qml/components/CallActionButton.qml
     src/ui/qml/components/IncomingCallPopup.qml
     src/ui/qml/components/AudioLevelBar.qml
+    src/ui/qml/components/LicenseDialog.qml
 )
 
 set(RESOURCES

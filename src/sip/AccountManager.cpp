@@ -1,6 +1,7 @@
 #include "AccountManager.h"
 #include "SipEndpoint.h"
 #include "config/AppConfig.h"
+#include "license/LicenseManager.h"
 #include "utils/Logger.h"
 
 AccountManager& AccountManager::instance()
@@ -31,6 +32,15 @@ AccountManager::~AccountManager()
 int AccountManager::rowCount(const QModelIndex& parent) const
 {
     return parent.isValid() ? 0 : m_accounts.size();
+}
+
+int AccountManager::maxAccounts() const
+{
+    // 根据授权等级动态返回最大账号数
+    if (!LicenseManager::instance().isFeatureEnabled("multi_account")) {
+        return 1; // basic 等级只允许 1 个账号
+    }
+    return MaxAccounts; // pro 等级允许最大账号数
 }
 
 QVariant AccountManager::data(const QModelIndex& index, int role) const
@@ -126,6 +136,14 @@ QString AccountManager::addAccount(const QString& server,
     if (srv.isEmpty() || usr.isEmpty() || password.isEmpty()) {
         LOG_WARNING("Add account: server/username/password must not be empty");
         return QString();
+    }
+
+    // 授权检查：basic 等级只允许 1 个账号
+    if (!LicenseManager::instance().isFeatureEnabled("multi_account")) {
+        if (m_accounts.size() >= 1 && !findAccount(usr + "@" + srv)) {
+            LOG_WARNING("Add account rejected: basic license only allows 1 account");
+            return QString();
+        }
     }
 
     QString id = usr + "@" + srv;

@@ -58,7 +58,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     int count() const { return m_accounts.size(); }
-    int maxAccounts() const { return MaxAccounts; }
+    int maxAccounts() const;
     QString defaultAccountId() const { return m_defaultAccountId; }
     bool anyRegistered() const;
     int defaultAccountRegState() const;
