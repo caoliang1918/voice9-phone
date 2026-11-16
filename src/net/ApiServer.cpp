@@ -1,6 +1,7 @@
 #include "ApiServer.h"
 #include "app/Application.h"
 #include "config/AppConfig.h"
+#include "license/LicenseManager.h"
 #include "sip/CallManager.h"
 #include "sip/AccountManager.h"
 #include "sip/SipEndpoint.h"
@@ -132,6 +133,14 @@ void ApiServer::handleRequest(QTcpSocket* socket, const QByteArray& method,
 {
     LOG_INFO("API request: " + method + " " + path);
 
+    // 未授权时拒绝所有 API 调用
+    if (!LicenseManager::instance().licensed()) {
+        QJsonObject err;
+        err["success"] = false;
+        err["message"] = "Not licensed";
+        sendJson(socket, 403, "Forbidden", err);
+        return;
+    }
     if (method == "POST" && path == "/api/register") {
         handleRegister(socket, body);
     } else if (method == "DELETE" && path.startsWith("/api/register")) {
