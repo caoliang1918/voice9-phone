@@ -123,12 +123,17 @@ void CallManager::makeCall(const QString& number, bool videoEnabled,
     setActiveCall(call);
 
     if (!call->makeCall(number, videoEnabled)) {
+        // 声卡故障和网络故障的处理方式完全不同，提示语要分开（对象销毁前先取出标记）
+        const QString reason = call->lastErrorIsAudioDevice()
+            ? QStringLiteral("Audio device unavailable, please check microphone/speaker")
+            : QStringLiteral("Failed to initiate call, please check network");
+
         // 呼叫发起失败，清理未建立的通话对象，避免 UI 停留在通话界面
         setActiveCall(nullptr);
         m_callPool.removeOne(call);
         call->deleteLater();
         LOG_ERROR("Failed to initiate outgoing call to: " + number);
-        emit callFailed(QStringLiteral("Failed to initiate call, please check network"));
+        emit callFailed(reason);
         emit callStateChanged();
         return;
     }

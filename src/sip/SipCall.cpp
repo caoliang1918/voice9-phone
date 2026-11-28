@@ -3,10 +3,12 @@
 #include "SipEndpoint.h"
 #include "CallManager.h"
 #include "config/AppConfig.h"
+#include "media/AudioDeviceManager.h"
 #include "utils/Logger.h"
 #include "utils/StorageManager.h"
 
 #include <pjsua-lib/pjsua.h>
+#include <pjmedia-audiodev/errno.h>
 #ifdef VOICE9_HAS_SNDFILE
 #include <sndfile.h>
 #endif
@@ -42,6 +44,14 @@ static QString buildSipUri(const QString& target, const SipAccount* acc)
     return uri;
 }
 
+// 是否为声卡（音频设备）相关错误。
+// pjsua 在发出 INVITE / 回 200 OK 之前要先打开声卡，设备索引失效时整通呼叫会直接失败，
+// 这类错误可以通过重新探测声卡后重试挽救，与网络无关
+static bool isAudioDeviceError(pj_status_t status)
+{
+    return status >= PJMEDIA_AUDIODEV_ERRNO_START && status <= PJMEDIA_AUDIODEV_ERRNO_END;
+}
+
 SipCall::SipCall(pjsua2::Account& acc, int callId)
     : QObject()
     , pjsua2::Call(acc, callId)
@@ -60,71 +70,95 @@ SipCall::~SipCall()
 
 bool SipCall::makeCall(const QString& destination, bool videoEnabled)
 {
-    try {
-        m_direction = CallDirection::Outgoing;
-        m_remoteNumber = destination;
+    m_direction = CallDirection::Outgoing;
+    m_remoteNumber = destination;
+    m_lastErrorIsAudioDevice = false;
 
-        pjsua2::CallOpParam prm(true);
-
-        // 设置媒体流数量：音频通话不带视频 codec，避免 SDP 携带 H264
-        pjsua2::CallSetting callSetting;
-        callSetting.audioCount = 1;
-        callSetting.videoCount = videoEnabled ? 1 : 0;
-        prm.opt = callSetting;
-
-        // 音频通话时临时禁用视频编解码器，确保 SDP 不包含 H264
-        if (!videoEnabled) {
-            saveVideoCodecPriorities();
-            disableVideoCodecs();
-        }
-
-        // 构建目标 SIP URI（用本通话所属账号的服务器）
-        QString targetUri = buildSipUri(destination, m_sipAccount);
-
-        pjsua2::Call::makeCall(targetUri.toStdString(), prm);
-        setCallState(CallState::Calling);
-
-        LOG_INFO(QString("Making %1 call to: %2")
-                 .arg(videoEnabled ? "video" : "audio-only")
-                 .arg(targetUri));
-
-        // 恢复视频编解码器优先级（不影响已发出的 INVITE）
-        if (!videoEnabled) {
-            restoreVideoCodecPriorities();
-        }
-
-        return true;
-
-    } catch (const pjsua2::Error& err) {
-        LOG_ERROR("Failed to make call: " + QString::fromStdString(err.reason));
-        setCallState(CallState::Disconnected);
-        // 异常时也尝试恢复
-        if (!videoEnabled) {
-            restoreVideoCodecPriorities();
-        }
-        return false;
+    // 音频通话时临时禁用视频编解码器，确保 SDP 不包含 H264
+    if (!videoEnabled) {
+        saveVideoCodecPriorities();
+        disableVideoCodecs();
     }
+
+    // 构建目标 SIP URI（用本通话所属账号的服务器）
+    const QString targetUri = buildSipUri(destination, m_sipAccount);
+
+    bool succeeded = false;
+    // 最多两次：第二次是重新探测声卡后的重试。pjsua 发 INVITE 前要先打开声卡，
+    // 设备热插拔/休眠唤醒后缓存的设备索引失效会让呼叫根本发不出去
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            pjsua2::CallOpParam prm(true);
+
+            // 设置媒体流数量：音频通话不带视频 codec，避免 SDP 携带 H264
+            pjsua2::CallSetting callSetting;
+            callSetting.audioCount = 1;
+            callSetting.videoCount = videoEnabled ? 1 : 0;
+            prm.opt = callSetting;
+
+            pjsua2::Call::makeCall(targetUri.toStdString(), prm);
+            setCallState(CallState::Calling);
+
+            LOG_INFO(QString("Making %1 call to: %2")
+                     .arg(videoEnabled ? "video" : "audio-only")
+                     .arg(targetUri));
+            succeeded = true;
+            break;
+
+        } catch (const pjsua2::Error& err) {
+            LOG_ERROR("Failed to make call: " + QString::fromStdString(err.reason));
+            m_lastErrorIsAudioDevice = isAudioDeviceError(err.status);
+
+            // 呼叫尚未建立（没有 INVITE 发出），重新选定可用声卡后可以安全重试
+            if (attempt == 0 && m_lastErrorIsAudioDevice
+                && AudioDeviceManager::instance().recoverSoundDevices(true)) {
+                LOG_WARNING("Sound device unavailable, retrying call after device recovery");
+                continue;
+            }
+
+            setCallState(CallState::Disconnected);
+            break;
+        }
+    }
+
+    // 恢复视频编解码器优先级（不影响已发出的 INVITE）
+    if (!videoEnabled) {
+        restoreVideoCodecPriorities();
+    }
+
+    return succeeded;
 }
 
 void SipCall::answerCall()
 {
-    try {
-        cancelAutoAnswer();
+    cancelAutoAnswer();
 
-        LOG_INFO("Answering call - sending 200 OK for: " + m_remoteNumber);
-        pjsua2::CallOpParam prm;
-        prm.statusCode = PJSIP_SC_OK; // 200 OK
+    // 与 makeCall 同理：回 200 OK 前 pjsua 要打开声卡，设备失效时应答会失败，
+    // 重新探测声卡后再试一次
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            LOG_INFO("Answering call - sending 200 OK for: " + m_remoteNumber);
+            pjsua2::CallOpParam prm;
+            prm.statusCode = PJSIP_SC_OK; // 200 OK
 
-        auto t0 = std::chrono::steady_clock::now();
-        this->answer(prm);
-        auto t1 = std::chrono::steady_clock::now();
-        auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
-        LOG_INFO(QString("200 OK sent successfully for: %1 (answer() took %2 us)")
-                 .arg(m_remoteNumber).arg(elapsed));
-        setCallState(CallState::Connecting);
+            auto t0 = std::chrono::steady_clock::now();
+            this->answer(prm);
+            auto t1 = std::chrono::steady_clock::now();
+            auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
+            LOG_INFO(QString("200 OK sent successfully for: %1 (answer() took %2 us)")
+                     .arg(m_remoteNumber).arg(elapsed));
+            setCallState(CallState::Connecting);
+            return;
 
-    } catch (const pjsua2::Error& err) {
-        LOG_ERROR("Failed to answer call: " + QString::fromStdString(err.reason));
+        } catch (const pjsua2::Error& err) {
+            LOG_ERROR("Failed to answer call: " + QString::fromStdString(err.reason));
+            if (attempt == 0 && isAudioDeviceError(err.status)
+                && AudioDeviceManager::instance().recoverSoundDevices(true)) {
+                LOG_WARNING("Sound device unavailable, retrying answer after device recovery");
+                continue;
+            }
+            return;
+        }
     }
 }
 

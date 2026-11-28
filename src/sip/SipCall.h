@@ -124,6 +124,9 @@ public:
     int disconnectCode() const { return m_disconnectCode; }
     QString disconnectReason() const { return m_disconnectReason; }
 
+    // 最近一次 makeCall 失败是否为声卡（麦克风/扬声器）故障，供 UI 给出准确提示
+    bool lastErrorIsAudioDevice() const { return m_lastErrorIsAudioDevice; }
+
     void setDirection(CallDirection dir) { m_direction = dir; }
 
     // 协商转接的协商呼叫标记（Transfer 第一阶段拨给转接目标的那通呼叫）
@@ -211,6 +214,9 @@ private:
 
     int m_disconnectCode = 0;
     QString m_disconnectReason;
+
+    // 最近一次外呼失败是否为声卡故障（区分于网络问题，决定 UI 的提示文案）
+    bool m_lastErrorIsAudioDevice = false;
 
     int m_autoAnswerCountdown = 0;
 

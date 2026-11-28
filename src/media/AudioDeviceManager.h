@@ -8,6 +8,7 @@
 
 class QAudioSource;
 class QIODevice;
+class QMediaDevices;
 
 /**
  * @brief 音频设备管理
@@ -46,6 +47,19 @@ public:
      * @brief 刷新设备列表
      */
     void refreshDevices();
+
+    /**
+     * @brief 让 PJSIP 重新探测系统声卡，并重新选定采集/播放/铃声设备
+     *
+     * 耳机插拔、蓝牙断开、休眠唤醒后，系统声卡列表会变化，而 PJSIP 内部缓存的
+     * 设备列表仍是初始化时的快照，记录的设备索引会指向已消失的设备。
+     * 此时发起/应答通话时 pjsua 打开声卡失败（Core audio error），
+     * 整通呼叫会直接失败，必须重启应用才恢复。
+     *
+     * @param force 设备未发生变化时也重新下发（通话失败后的恢复重试走这条路径）
+     * @return 是否成功重新枚举（false 表示 PJSIP 不可用，调用方不必重试）
+     */
+    bool recoverSoundDevices(bool force = false);
 
     /**
      * @brief 获取可用的音频采集设备列表
@@ -172,8 +186,20 @@ private:
      */
     int systemDefaultDeviceIndex(bool isCapture) const;
 
+    /** PJSIP 全局设备索引 -> 设备名；索引无效（含 -1/-2 默认设备）返回空串 */
+    QString deviceNameAt(int pjsipIndex) const;
+
+    /** 设备名 -> PJSIP 全局设备索引（按输入/输出方向匹配）；找不到返回 -1 */
+    int deviceIndexForName(const QString& name, bool isCapture) const;
+
     QStringList m_captureDevices;
     QStringList m_playbackDevices;
+    // 已选设备的名称：设备列表变化后索引会错位，只有名称能稳定还原用户的选择
+    QString m_captureDeviceName;
+    QString m_playbackDeviceName;
+    QString m_ringerDeviceName;
+    QMediaDevices* m_mediaDevices = nullptr;    // 系统声卡热插拔监听
+    QTimer* m_deviceChangeTimer = nullptr;      // 防抖：一次插拔会连发多个通知
     int m_currentCaptureDevice = 0;
     int m_currentPlaybackDevice = 0;
     int m_currentRingerDevice = 0;  // 铃声播放设备索引

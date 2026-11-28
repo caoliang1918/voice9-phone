@@ -52,7 +52,26 @@ void AudioDeviceManager::initialize()
         applySoundDevices(cap >= 0 ? cap : m_currentCaptureDevice,
                           pb >= 0 ? pb : m_currentPlaybackDevice);
         m_currentRingerDevice = m_currentPlaybackDevice;
+        m_ringerDeviceName = m_playbackDeviceName;
         emit devicesChanged();
+    }
+
+    // 监听系统声卡热插拔（耳机插拔/蓝牙断开/休眠唤醒）：
+    // PJSIP 的设备列表是初始化时的快照，不跟着刷新的话所选设备索引会失效，
+    // 下一次通话打开声卡就会失败（Core audio error），只能靠重启恢复
+    if (!m_mediaDevices) {   // 防重复初始化时挂上两套监听
+        m_deviceChangeTimer = new QTimer(this);
+        m_deviceChangeTimer->setSingleShot(true);
+        m_deviceChangeTimer->setInterval(500);  // 一次插拔会连发多个通知，合并处理
+        connect(m_deviceChangeTimer, &QTimer::timeout, this, [this]() {
+            LOG_INFO("System audio devices changed, refreshing PJSIP device list");
+            recoverSoundDevices();
+        });
+        m_mediaDevices = new QMediaDevices(this);
+        connect(m_mediaDevices, &QMediaDevices::audioInputsChanged,
+                m_deviceChangeTimer, qOverload<>(&QTimer::start));
+        connect(m_mediaDevices, &QMediaDevices::audioOutputsChanged,
+                m_deviceChangeTimer, qOverload<>(&QTimer::start));
     }
 
     // 通话开始时释放测试用的麦克风（交给 PJSIP），结束后按需恢复
@@ -117,6 +136,9 @@ void AudioDeviceManager::applySoundDevices(int capturePjsipIdx, int playbackPjsi
 {
     m_currentCaptureDevice = capturePjsipIdx;
     m_currentPlaybackDevice = playbackPjsipIdx;
+    // 同时记下设备名：设备列表变化后索引会错位，恢复时按名称重新解析
+    m_captureDeviceName = deviceNameAt(capturePjsipIdx);
+    m_playbackDeviceName = deviceNameAt(playbackPjsipIdx);
 
     pjsua_snd_dev_param param;
     pjsua_snd_dev_param_default(&param);
@@ -189,6 +211,104 @@ void AudioDeviceManager::refreshDevices()
     }
 }
 
+QString AudioDeviceManager::deviceNameAt(int pjsipIndex) const
+{
+    if (pjsipIndex < 0) {
+        return QString();  // -1/-2 是 PJSIP 的"默认设备"占位，本身没有名字
+    }
+    try {
+        pjsua2::AudioDevInfoVector2 devs =
+            pjsua2::Endpoint::instance().audDevManager().enumDev2();
+        if (pjsipIndex < static_cast<int>(devs.size())) {
+            return QString::fromStdString(devs[pjsipIndex].name);
+        }
+    } catch (...) {}
+    return QString();
+}
+
+int AudioDeviceManager::deviceIndexForName(const QString& name, bool isCapture) const
+{
+    if (name.isEmpty()) {
+        return -1;
+    }
+    try {
+        pjsua2::AudioDevInfoVector2 devs =
+            pjsua2::Endpoint::instance().audDevManager().enumDev2();
+        for (unsigned i = 0; i < devs.size(); ++i) {
+            // 同一物理设备在 PJSIP 中会拆成同名的输入项和输出项，必须按方向区分
+            const bool dirOk = isCapture ? devs[i].inputCount > 0 : devs[i].outputCount > 0;
+            if (dirOk && QString::fromStdString(devs[i].name) == name) {
+                return static_cast<int>(i);
+            }
+        }
+    } catch (...) {}
+    return -1;
+}
+
+bool AudioDeviceManager::recoverSoundDevices(bool force)
+{
+    if (!SipEndpoint::instance().isInitialized() || pjsua_get_state() < PJSUA_STATE_RUNNING) {
+        return false;
+    }
+
+    const QString prevCaptureName = m_captureDeviceName;
+    const QString prevPlaybackName = m_playbackDeviceName;
+    const QString prevRingerName = m_ringerDeviceName;
+
+    try {
+        // 让 PJSIP 重新枚举系统声卡（不影响正在进行的音频流）
+        pjsua2::Endpoint::instance().audDevManager().refreshDevs();
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to refresh audio devices: " + QString::fromStdString(err.reason));
+        return false;
+    }
+
+    refreshDevices();  // 重建 UI 设备列表（内部会 emit devicesChanged）
+
+    // 依次回退：用户原先选的设备（按名称） -> 系统默认设备 -> PJSIP 默认设备
+    int cap = deviceIndexForName(prevCaptureName, true);
+    if (cap < 0) {
+        cap = systemDefaultDeviceIndex(true);
+    }
+    int pb = deviceIndexForName(prevPlaybackName, false);
+    if (pb < 0) {
+        pb = systemDefaultDeviceIndex(false);
+    }
+    if (cap < 0) {
+        cap = PJMEDIA_AUD_DEFAULT_CAPTURE_DEV;
+    }
+    if (pb < 0) {
+        pb = PJMEDIA_AUD_DEFAULT_PLAYBACK_DEV;
+    }
+
+    // 设备没变就不要重新下发：通话中重开声卡会造成一次声音中断
+    const bool unchanged = (cap == m_currentCaptureDevice && pb == m_currentPlaybackDevice
+                            && deviceNameAt(cap) == prevCaptureName
+                            && deviceNameAt(pb) == prevPlaybackName);
+    if (unchanged && !force) {
+        LOG_INFO("Audio devices unchanged after refresh, keeping current selection");
+        return true;
+    }
+
+    applySoundDevices(cap, pb);
+
+    // 铃声设备同样按名称还原，原设备已消失则跟随播放设备
+    int ringer = deviceIndexForName(prevRingerName, false);
+    if (ringer < 0) {
+        ringer = pb;
+    }
+    m_currentRingerDevice = ringer;
+    m_ringerDeviceName = deviceNameAt(ringer);
+
+    LOG_INFO("Sound devices recovered - Capture: " + QString::number(cap)
+             + " (" + m_captureDeviceName + "), Playback: " + QString::number(pb)
+             + " (" + m_playbackDeviceName + ")");
+
+    emit currentDeviceChanged();
+    emit devicesChanged();
+    return true;
+}
+
 int AudioDeviceManager::deviceIndexToComboIndex(int pjsipIndex, bool isCapture) const
 {
     // PJSIP 用 -1 表示默认播放设备，-2 表示默认采集设备
@@ -255,6 +375,7 @@ void AudioDeviceManager::setPlaybackDevice(int comboIndex)
 void AudioDeviceManager::setRingerDevice(int comboIndex)
 {
     m_currentRingerDevice = comboIndexToDeviceIndex(comboIndex, false);
+    m_ringerDeviceName = deviceNameAt(m_currentRingerDevice);
     LOG_INFO("Ringer device set to PJSIP index: " + QString::number(m_currentRingerDevice));
 }
 
