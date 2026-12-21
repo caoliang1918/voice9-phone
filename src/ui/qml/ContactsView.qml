@@ -35,6 +35,11 @@ Item {
             callManager.makeCall(number, false)
     }
 
+    function callVideo(number) {
+        if (!callManager.hasActiveCall)
+            callManager.makeCall(number, true)
+    }
+
     function showError(msg) {
         errorText = msg
         errorTimer.restart()
@@ -416,10 +421,10 @@ Item {
                         }
                     }
 
-                    // 操作按钮：拨打 / 编辑 / 删除
+                    // 操作按钮：拨打 / 视频呼叫 / 编辑 / 删除
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
-                        spacing: 28
+                        spacing: 8
 
                         ActionButton {
                             label: "Call"
@@ -427,6 +432,13 @@ Item {
                             primary: true
                             enabled: !callManager.hasActiveCall
                             onClicked: contactsView.call(contactsView.selectedNumber)
+                        }
+                        ActionButton {
+                            label: "Video Call"
+                            iconSource: "qrc:/icons/video_white.svg"
+                            primary: true
+                            enabled: !callManager.hasActiveCall
+                            onClicked: contactsView.callVideo(contactsView.selectedNumber)
                         }
                         ActionButton {
                             label: "Edit"

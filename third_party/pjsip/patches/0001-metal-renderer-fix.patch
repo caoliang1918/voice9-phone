@@ -1,0 +1,315 @@
+--- a/pjmedia/src/pjmedia-videodev/metal_dev.m
++++ b/pjmedia/src/pjmedia-videodev/metal_dev.m
+@@ -20,6 +20,9 @@
+ #include <pj/assert.h>
+ #include <pj/log.h>
+ #include <pj/os.h>
++#include <stdlib.h>
++#include <string.h>
++#include <dispatch/dispatch.h>
+ 
+ #if defined(PJMEDIA_HAS_VIDEO) && PJMEDIA_HAS_VIDEO != 0 && \
+     defined(PJMEDIA_VIDEO_DEV_HAS_METAL) && PJMEDIA_VIDEO_DEV_HAS_METAL != 0
+@@ -67,6 +70,15 @@
+ };
+ 
+ @interface MetalRenderer : NSObject<MTKViewDelegate>
++- (pj_bool_t)queueFrame:(const void *)data
++               dataSize:(pj_size_t)dataSize
++              frameSize:(pj_size_t)frameSize
++                  width:(unsigned)width
++                 height:(unsigned)height
++            bytesPerRow:(unsigned)bpr
++                 format:(MTLPixelFormat)fmt;
++- (void)update_image;
++- (void)invalidate;
+ @end
+ 
+ /* Video stream. */
+@@ -317,6 +329,18 @@
+     id<MTLBuffer>               vertexBuffer;
+     id<MTLBuffer>               textureCoordBuffer;
+ 
++    /* Pending frame for main-thread rendering (guarded by lock) */
++    NSLock                     *lock;
++    void                       *frameBuf;
++    pj_size_t                   frameBufSize;
++    unsigned                    frameWidth;
++    unsigned                    frameHeight;
++    unsigned                    frameBpr;
++    MTLPixelFormat              frameFormat;
++    pj_bool_t                   hasFrame;
++    pj_bool_t                   renderScheduled;
++    pj_bool_t                   invalidated;
++
+ @public
+     struct metal_stream        *stream;    
+ }
+@@ -334,6 +358,8 @@
+         id <MTLFunction> vertexProgram;
+         MTLRenderPipelineDescriptor *pQuadPipelineStateDescriptor;
+ 
++        lock = [[NSLock alloc] init];
++
+         /* Create a buffer for a full-screen quad */
+         static const float vertexData[] = {
+             -1.0, -1.0, 0.0, 1.0,
+@@ -458,9 +484,66 @@
+     if (pipelineState) {
+         [pipelineState release];
+         pipelineState = nil;
++    }
++    if (lock) {
++        [lock release];
++        lock = nil;
+     }
++    if (frameBuf) {
++        free(frameBuf);
++        frameBuf = NULL;
++    }
+ 
+     [super dealloc];
++}
++
++- (pj_bool_t)queueFrame:(const void *)data
++               dataSize:(pj_size_t)dataSize
++              frameSize:(pj_size_t)frameSize
++                  width:(unsigned)width
++                 height:(unsigned)height
++            bytesPerRow:(unsigned)bpr
++                 format:(MTLPixelFormat)fmt
++{
++    pj_bool_t schedule = PJ_FALSE;
++
++    if (!data || dataSize == 0 || width == 0 || height == 0)
++        return PJ_FALSE;
++
++    [lock lock];
++    if (invalidated || renderScheduled) {
++        [lock unlock];
++        return PJ_FALSE;
++    }
++    if (frameBufSize < frameSize) {
++        void *new_buf = realloc(frameBuf, frameSize);
++        if (!new_buf) {
++            [lock unlock];
++            return PJ_FALSE;
++        }
++        frameBuf = new_buf;
++        frameBufSize = frameSize;
++    }
++    pj_memcpy(frameBuf, data, dataSize <= frameSize ? dataSize : frameSize);
++    frameWidth = width;
++    frameHeight = height;
++    frameBpr = bpr;
++    frameFormat = fmt;
++    hasFrame = PJ_TRUE;
++    renderScheduled = PJ_TRUE;
++    schedule = PJ_TRUE;
++    [lock unlock];
++
++    if (schedule) {
++        /* Perform video display in the main thread. The block retains self
++         * (MRC block copy retains captured object pointers), so a queued
++         * block is safe even if the stream is being destroyed concurrently. */
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [self update_image];
++        });
++    }
++
++    return PJ_TRUE;
+ }
+ 
+ - (void)update_image
+@@ -472,24 +555,52 @@
+     id<MTLTexture> texture;
+     MTLTextureDescriptor *textureDescriptor;
+     MTLRegion region;
+-    unsigned width = stream->size.w, height = stream->size.h;
++    void *frameData;
++    pj_size_t frameDataSize;
++    unsigned width, height, bytesPerRow;
++    MTLPixelFormat pixelFormat;
++
++    [lock lock];
++    if (invalidated || !hasFrame || _view == nil) {
++        [lock unlock];
++        return;
++    }
++    width = frameWidth;
++    height = frameHeight;
++    bytesPerRow = frameBpr;
++    pixelFormat = frameFormat;
++    frameDataSize = frameBufSize;
++    frameData = malloc(frameDataSize);
++    if (frameData) {
++        memcpy(frameData, frameBuf, frameDataSize);
++    }
++    hasFrame = PJ_FALSE;
++    renderScheduled = PJ_FALSE;
++    [lock unlock];
++
++    if (!frameData) {
++        return;
++    }
+ 
+     /* Place the buffer into a texture */
+     textureDescriptor = [MTLTextureDescriptor
+-        texture2DDescriptorWithPixelFormat:stream->format
++        texture2DDescriptorWithPixelFormat:pixelFormat
+         width:width height:height mipmapped:NO];
+ 
+     texture = [device newTextureWithDescriptor:textureDescriptor];
+     region = MTLRegionMake2D(0, 0, width, height);
+-    [texture replaceRegion:region mipmapLevel:0 withBytes:stream->render_buf
+-             bytesPerRow:stream->bytes_per_row];
++    [texture replaceRegion:region mipmapLevel:0 withBytes:frameData
++             bytesPerRow:bytesPerRow];
++    free(frameData);
+ 
+     /* The render pass descriptor references the texture into which Metal
+      * should draw.
+      */
+     renderPassDescriptor = _view.currentRenderPassDescriptor;
+-    if (renderPassDescriptor == nil)
++    if (renderPassDescriptor == nil) {
++        [texture release];
+         return;
++    }
+ 
+     commandBuffer = [commandQueue commandBuffer];
+ 
+@@ -515,8 +626,15 @@
+     [commandBuffer commit];
+ 
+     [texture release];
++}
+ 
+-    stream->is_rendering = PJ_FALSE;
++- (void)invalidate
++{
++    [lock lock];
++    invalidated = PJ_TRUE;
++    hasFrame = PJ_FALSE;
++    [lock unlock];
++    _view = nil;
+ }
+ 
+ 
+@@ -537,6 +655,11 @@
+     pjmedia_vid_dev_param *param = &strm->param;
+     CGRect view_rect = CGRectMake(0, 0, param->fmt.det.vid.size.w,
+                                   param->fmt.det.vid.size.h);
++    /* Save caller-supplied window before param->window (which aliases
++     * strm->param.window) gets overwritten with our MTKView below. */
++    pjmedia_vid_dev_hwnd ext_window = param->window;
++    pj_bool_t has_ext_window =
++        (param->flags & PJMEDIA_VID_DEV_CAP_OUTPUT_WINDOW) != 0;
+     
+     if (param->flags & PJMEDIA_VID_DEV_CAP_OUTPUT_RESIZE) {
+         view_rect.size.width = param->disp_size.w;
+@@ -566,10 +689,10 @@
+     strm->view.delegate = strm->renderer;
+     [strm->renderer initWithMetalKitView:strm->view];
+ 
+-    if (param->flags & PJMEDIA_VID_DEV_CAP_OUTPUT_WINDOW) {
+-        PJ_ASSERT_RETURN(param->window.info.ios.window, PJ_EINVAL);
++    if (has_ext_window) {
++        PJ_ASSERT_RETURN(ext_window.info.window != NULL, PJ_EINVAL);
+         metal_stream_set_cap(&strm->base, PJMEDIA_VID_DEV_CAP_OUTPUT_WINDOW,
+-                             param->window.info.ios.window);
++                             ext_window.info.window);
+     } else {
+ #if !TARGET_OS_IPHONE
+         /* Create the main window */
+@@ -889,22 +1012,19 @@
+     if (frame->size==0 || frame->buf==NULL)
+         return PJ_SUCCESS;
+ 
+-    if (!stream->is_running)
++    if (!stream->is_running || !stream->renderer)
+         return PJ_EINVALIDOP;
+-    
+-    /* Prevent more than one async rendering task. */
+-    if (stream->is_rendering)
+-        return PJ_EIGNORED;
+ 
+-    if (stream->frame_size >= frame->size)
+-        pj_memcpy(stream->render_buf, frame->buf, frame->size);
+-    else
+-        pj_memcpy(stream->render_buf, frame->buf, stream->frame_size);
+-    
+-    /* Perform video display in the main thread */
+-    stream->is_rendering = PJ_TRUE;
+-    [stream->renderer performSelectorOnMainThread:@selector(update_image)
+-                      withObject:nil waitUntilDone:NO];
++    /* Prevent more than one async rendering task; frame data is copied into
++     * the renderer so queued rendering never touches this stream. */
++    if (![stream->renderer queueFrame:frame->buf
++                             dataSize:frame->size
++                            frameSize:stream->frame_size
++                                width:stream->size.w
++                               height:stream->size.h
++                          bytesPerRow:stream->bytes_per_row
++                               format:stream->format])
++        return PJ_EIGNORED;
+ 
+     return PJ_SUCCESS;
+ }
+@@ -919,9 +1039,11 @@
+ 
+     stream->is_running = PJ_FALSE;
+ 
+-    /* Wait until the rendering finishes */
++    /* Give an in-flight put_frame a moment to finish. Do not spin on
++     * is_rendering here: rendering is dispatched asynchronously to the main
++     * queue, and when stop() itself is called from the main thread (pjsua
++     * polled on the main thread) waiting for it would deadlock forever. */
+     for (i = 0; i < 15; i++) pj_thread_sleep(10);
+-    while (stream->is_rendering);
+     
+     return PJ_SUCCESS;
+ }
+@@ -936,24 +1058,26 @@
+ 
+     metal_stream_stop(strm);
+ 
+-    if (stream->renderer) {
+-        [stream->renderer release];
+-        stream->renderer = nil;
+-    }
++    /* Main-thread teardown: invalidate the renderer (drops queued frames and
++     * detaches the view reference) before releasing the view. */
++    dispatch_sync_on_main_queue(^{
++        if (stream->renderer) {
++            [stream->renderer invalidate];
++            [stream->renderer release];
++            stream->renderer = nil;
++        }
+ 
+-    if (stream->view) {
+-        [stream->view
+-            performSelectorOnMainThread:@selector(removeFromSuperview)
+-            withObject:nil waitUntilDone:YES];
+-        [stream->view release];
+-        stream->view = nil;
+-    }
++        if (stream->view) {
++            [stream->view removeFromSuperview];
++            [stream->view release];
++            stream->view = nil;
++        }
+ 
+-    if (stream->window) {
+-        [stream->window performSelectorOnMainThread:@selector(close)
+-                        withObject:nil waitUntilDone:YES];
+-        stream->window = nil;
+-    }
++        if (stream->window) {
++            [stream->window close];
++            stream->window = nil;
++        }
++    });
+     
+     pjmedia_vid_dev_conv_destroy_converter(&stream->conv);
+ 

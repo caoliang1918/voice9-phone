@@ -119,6 +119,9 @@ void CallManager::makeCall(const QString& number, bool videoEnabled,
     QObject::connect(call, &SipCall::durationUpdated, [this]() {
         emit callDurationChanged();
     });
+    QObject::connect(call, &SipCall::videoStateChanged, [this]() {
+        emit callStateChanged();
+    });
 
     setActiveCall(call);
 
@@ -242,6 +245,9 @@ void CallManager::transferCall(const QString& target)
     });
     QObject::connect(call, &SipCall::durationUpdated, [this]() {
         emit callDurationChanged();
+    });
+    QObject::connect(call, &SipCall::videoStateChanged, [this]() {
+        emit callStateChanged();
     });
 
     setActiveCall(call);
@@ -391,6 +397,17 @@ void CallManager::muteVideo(bool mute)
     emit callStateChanged();
 }
 
+void CallManager::switchCameraDevice(int devId)
+{
+    if (!m_activeCall) {
+        return;
+    }
+
+    if (m_activeCall->switchVideoCaptureDevice(devId)) {
+        emit callStateChanged();
+    }
+}
+
 void CallManager::sendDtmf(const QString& digits)
 {
     if (!m_activeCall) {
@@ -469,6 +486,26 @@ bool CallManager::isAudioMuted() const
 bool CallManager::isVideoMuted() const
 {
     return m_activeCall && m_activeCall->isVideoMuted();
+}
+
+bool CallManager::isVideoCall() const
+{
+    return m_activeCall && m_activeCall->isVideoCall();
+}
+
+bool CallManager::isVideoActive() const
+{
+    return m_activeCall && m_activeCall->isVideoActive();
+}
+
+bool CallManager::hasRemoteVideo() const
+{
+    return m_activeCall && m_activeCall->hasRemoteVideo();
+}
+
+bool CallManager::hasLocalVideo() const
+{
+    return m_activeCall && m_activeCall->hasLocalVideo();
 }
 
 bool CallManager::autoAnswering() const
@@ -643,6 +680,21 @@ void CallManager::handleIncomingCall(int callId, const QString& v9CallId, SipAcc
     call->setRemoteNumber(fromNumber);
     call->setRemoteName(fromNumber);
     call->setCallIdTag(v9CallId);
+
+    // 连接信号（先于 detectVideoOffer，保证来电视频标识能同步到 UI）
+    QObject::connect(call, &SipCall::stateChanged, [this]() {
+        emit callStateChanged();
+    });
+    QObject::connect(call, &SipCall::durationUpdated, [this]() {
+        emit callDurationChanged();
+    });
+    QObject::connect(call, &SipCall::videoStateChanged, [this]() {
+        emit callStateChanged();
+    });
+
+    // 检测来电 SDP 是否携带视频 offer
+    call->detectVideoOffer();
+
     call->setRinging();
 
     // RFC 5373 Answer-Mode 头：值为 auto（FreeSWITCH 实际也可能发 true）时
@@ -653,14 +705,6 @@ void CallManager::handleIncomingCall(int callId, const QString& v9CallId, SipAcc
     m_callPool.append(call);
 
     LOG_INFO("Incoming call from: " + fromNumber);
-
-    // 连接信号
-    QObject::connect(call, &SipCall::stateChanged, [this]() {
-        emit callStateChanged();
-    });
-    QObject::connect(call, &SipCall::durationUpdated, [this]() {
-        emit callDurationChanged();
-    });
 
     setActiveCall(call);
 

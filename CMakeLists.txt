@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
 project(Voice9Phone VERSION 1.0.0 LANGUAGES CXX C)
 
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -158,6 +162,9 @@ if(APPLE)
     find_library(COREVIDEO_FRAMEWORK CoreVideo)
     find_library(VIDEO_TOOLBOX_FRAMEWORK VideoToolbox)
     find_library(APPKIT_FRAMEWORK AppKit)
+    find_library(METALKIT_FRAMEWORK MetalKit)
+    find_library(METAL_FRAMEWORK Metal)
+    find_library(QUARTZCORE_FRAMEWORK QuartzCore)
 endif()
 
 # ─── 源文件 ────────────────────────────────────────────────────────────────────
@@ -181,6 +188,13 @@ set(SOURCES
     src/ui/models/ContactsModel.cpp
 )
 
+# 视频窗口桥：macOS 用 AppKit/MetalKit 把 PJSIP 原生视频视图嵌入 Qt 窗口，其他平台为空实现
+if(APPLE)
+    list(APPEND SOURCES src/media/VideoWindowBridge_mac.mm)
+else()
+    list(APPEND SOURCES src/media/VideoWindowBridge_stub.cpp)
+endif()
+
 set(HEADERS
     src/app/Application.h
     src/sip/SipEndpoint.h
@@ -190,6 +204,7 @@ set(HEADERS
     src/sip/AccountManager.h
     src/media/AudioDeviceManager.h
     src/media/VideoDeviceManager.h
+    src/media/VideoWindowBridge.h
     src/media/MediaController.h
     src/config/AppConfig.h
     src/net/ApiServer.h
@@ -414,7 +429,13 @@ if(APPLE)
         ${COREVIDEO_FRAMEWORK}
         ${VIDEO_TOOLBOX_FRAMEWORK}
         ${APPKIT_FRAMEWORK}
+        ${METALKIT_FRAMEWORK}
+        ${METAL_FRAMEWORK}
+        ${QUARTZCORE_FRAMEWORK}
     )
+    # VideoWindowBridge_mac.mm 使用 ARC 管理 NSView/NSWindow 引用
+    set_source_files_properties(src/media/VideoWindowBridge_mac.mm PROPERTIES
+        COMPILE_OPTIONS "-fobjc-arc")
 endif()
 
 # ─── QML 模块 ──────────────────────────────────────────────────────────────────

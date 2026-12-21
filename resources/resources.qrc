@@ -71,5 +71,6 @@
         <file>icons/sec_general_gray.svg</file>
         <file>icons/sec_general_active.svg</file>
         <file>icons/check.svg</file>
+        <file>icons/video_white.svg</file>
     </qresource>
 </RCC>

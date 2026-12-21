@@ -19,6 +19,8 @@
 #include <QByteArray>
 #include <QRandomGenerator>
 
+#include <cctype>
+
 // 版本号单一数据源：由 CMake 的 project(VERSION) 经 VOICE9_VERSION 宏传入；
 // 未经 CMake 构建时（如 IDE 静态分析）回退到默认值
 #ifndef VOICE9_VERSION
@@ -134,6 +136,10 @@ bool SipEndpoint::initialize()
         // 所有 PJSIP 事件/回调在主线程处理，由 QTimer 轮询驱动。
         // 使用 libHandleEvents(0) 非阻塞模式，锁持有时间极短，
         // 保证 answer() 等 API 调用能立即获取 PJSUA_LOCK，无延迟。
+        // 必须同时把 threadCnt 设为 0：mainThreadOnly 只在无 pjsua 工作线程时生效，
+        // 否则 pjsua_0 线程会在持有 PJSUA 锁时做 SDP 协商并同步等待主线程创建
+        // Metal 视频窗口（dispatch_sync_on_main_queue），与主线程互锁死锁
+        epConfig.uaConfig.threadCnt = 0;
         epConfig.uaConfig.mainThreadOnly = true;
 
         // 应用配置
@@ -355,8 +361,6 @@ void SipEndpoint::configureCodecs(bool enableG729, bool enableH264)
                 priority = 180;                      // G.711u 通用保底
             } else if (id.find("PCMA") != std::string::npos) {
                 priority = 170;                      // G.711a 通用保底
-            } else if (id.find("H264") != std::string::npos) {
-                priority = enableH264 ? 255 : 0;     // 视频编解码器
             } else if (id.find("telephone-event") != std::string::npos ||
                        id.find("telephone_event") != std::string::npos) {
                 priority = 250;                      // RFC2833 DTMF 必须启用
@@ -365,6 +369,26 @@ void SipEndpoint::configureCodecs(bool enableG729, bool enableH264)
 
             if (priority > 0) {
                 m_endpoint->codecSetPriority(id, priority);
+            }
+        }
+
+        // 第三步：视频编解码器（独立的视频 codec 列表，不能与音频 codecEnum2 混用）
+        // 先全部禁用，开启视频通话时仅启用 H264（FFmpeg 提供）
+        pjsua2::CodecInfoVector2 videoCodecs = m_endpoint->videoCodecEnum2();
+        for (const auto& codec : videoCodecs) {
+            m_endpoint->videoCodecSetPriority(codec.codecId, 0);
+        }
+        if (enableH264) {
+            for (const auto& codec : videoCodecs) {
+                std::string id = codec.codecId;
+                std::string upper = id;
+                for (char& ch : upper) {
+                    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                }
+                if (upper.find("H264") != std::string::npos) {
+                    m_endpoint->videoCodecSetPriority(id, 255);
+                    LOG_INFO("Enabled video codec: " + QString::fromStdString(id));
+                }
             }
         }
 

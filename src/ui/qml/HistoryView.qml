@@ -66,15 +66,17 @@ Item {
     onVisibleChanged: if (!visible && player.playbackState === MediaPlayer.PlayingState) player.pause()
 
     // 回拨：使用该条记录绑定的 SIP 账号；账号已被删除时回退到默认账号并提示
-    function callBack(number, accountId) {
+    function callBack(number, accountId, videoEnabled) {
+        if (videoEnabled === undefined)
+            videoEnabled = false
         if (callManager.hasActiveCall)
             return
         if (accountId !== "" && accountManager.hasAccount(accountId)) {
-            callManager.makeCall(number, false, accountId)
+            callManager.makeCall(number, videoEnabled, accountId)
         } else {
             if (accountId !== "")
                 showError("Account " + accountId.split("@")[0] + " no longer exists, using default account")
-            callManager.makeCall(number, false)
+            callManager.makeCall(number, videoEnabled)
         }
     }
 
@@ -514,12 +516,12 @@ Item {
                         }
                     }
 
-                    // 操作按钮：悬停时显示（回拨 / 删除）
+                    // 操作按钮：悬停时显示（回拨 / 视频回拨 / 文件夹 / 删除）
                     Row {
                         spacing: 6
-                        // 固定宽度（3 个 34px 按钮 + 2 个间距）：无录音行的文件夹按钮只隐藏不收起，
+                        // 固定宽度（4 个 34px 按钮 + 3 个间距）：无录音行的文件夹按钮只隐藏不收起，
                         // 否则各行右侧列（播放按钮、时间）会因宽度不同而错位
-                        Layout.preferredWidth: 34 * 3 + 6 * 2
+                        Layout.preferredWidth: 34 * 4 + 6 * 3
                         opacity: rowHover.hovered ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 120 } }
 
@@ -529,6 +531,13 @@ Item {
                             enabled: !callManager.hasActiveCall && rowHover.hovered
                             tip: row.account !== "" ? "Call back via " + row.account : "Call back"
                             onClicked: historyView.callBack(row.number, row.account)
+                        }
+                        RowIconButton {
+                            iconSource: "qrc:/icons/video_white.svg"
+                            filled: true
+                            enabled: !callManager.hasActiveCall && rowHover.hovered
+                            tip: row.account !== "" ? "Video call back via " + row.account : "Video call back"
+                            onClicked: historyView.callBack(row.number, row.account, true)
                         }
                         RowIconButton {
                             iconSource: "qrc:/icons/folder.svg"

@@ -359,12 +359,15 @@ void ApiServer::handleInvite(QTcpSocket* socket, const QByteArray& body)
 
     // 可选：指定外呼账号；不传则走默认账号（向后兼容）
     QString accountId = obj.value("account_id").toString().trimmed();
-    CallManager::instance().makeCall(called, false, accountId);
+    // 可选：是否发起视频通话（默认 false，纯音频）
+    const bool video = obj.value("video").toBool(false);
+    CallManager::instance().makeCall(called, video, accountId);
 
     QJsonObject resp;
     resp["success"] = true;
     resp["message"] = "Invite initiated";
     resp["called"] = called;
+    resp["video"] = video;
     if (!accountId.isEmpty()) {
         resp["account_id"] = accountId;
     }

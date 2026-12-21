@@ -4,6 +4,7 @@
 #include "utils/Logger.h"
 #include "utils/StorageManager.h"
 #include "ui/models/CallHistoryModel.h"
+#include "media/VideoWindowBridge.h"
 
 #include <QSortFilterProxyModel>
 #include "ui/models/ContactsModel.h"
@@ -100,6 +101,7 @@ void Application::registerQmlTypes(QQmlApplicationEngine& engine)
     engine.rootContext()->setContextProperty("audioDeviceManager", &AudioDeviceManager::instance());
     engine.rootContext()->setContextProperty("videoDeviceManager", &VideoDeviceManager::instance());
     engine.rootContext()->setContextProperty("mediaController", &MediaController::instance());
+    engine.rootContext()->setContextProperty("videoBridge", &VideoWindowBridge::instance());
     engine.rootContext()->setContextProperty("trayManager", m_trayManager.get());
 
     // 注册模型
@@ -206,12 +208,14 @@ void Application::setupConnections()
     });
 
     // 配置变化时重新配置编解码器
-    QObject::connect(&AppConfig::instance(), &AppConfig::enableG729Changed, [this]() {
+    auto reconfigureCodecs = [this]() {
         SipEndpoint::instance().configureCodecs(
             AppConfig::instance().enableG729(),
             AppConfig::instance().enableH264()
         );
-    });
+    };
+    QObject::connect(&AppConfig::instance(), &AppConfig::enableG729Changed, reconfigureCodecs);
+    QObject::connect(&AppConfig::instance(), &AppConfig::enableH264Changed, reconfigureCodecs);
 }
 
 TrayManager* Application::trayManager() const

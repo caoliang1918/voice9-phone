@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 /**
  * @brief 视频设备管理
@@ -42,6 +43,11 @@ public:
     int currentCameraDevice() const { return m_currentCameraDevice; }
 
     /**
+     * @brief 当前选中摄像头对应的 PJSIP 真实设备 ID（未找到设备时为默认采集设备 -1）
+     */
+    int currentCaptureDeviceId() const;
+
+    /**
      * @brief 设置当前使用的摄像头
      */
     Q_INVOKABLE void setCameraDevice(int index);
@@ -69,6 +75,8 @@ signals:
 
 private:
     QStringList m_cameraDevices;
+    // 与 m_cameraDevices 按下标一一对应的 PJSIP 设备 ID（pjsua 枚举顺序可能含非采集设备）
+    QVector<int> m_captureDeviceIds;
     int m_currentCameraDevice = 0;
     bool m_videoEnabled = true;
     int m_localVideoWinId = -1;

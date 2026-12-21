@@ -4,6 +4,8 @@
 #include "CallManager.h"
 #include "config/AppConfig.h"
 #include "media/AudioDeviceManager.h"
+#include "media/VideoDeviceManager.h"
+#include "media/VideoWindowBridge.h"
 #include "utils/Logger.h"
 #include "utils/StorageManager.h"
 
@@ -61,6 +63,7 @@ SipCall::SipCall(pjsua2::Account& acc, int callId)
 
 SipCall::~SipCall()
 {
+    cleanupVideo();
     stopDurationTimer();
     cancelAutoAnswer();
     stopRecording();
@@ -73,6 +76,14 @@ bool SipCall::makeCall(const QString& destination, bool videoEnabled)
     m_direction = CallDirection::Outgoing;
     m_remoteNumber = destination;
     m_lastErrorIsAudioDevice = false;
+
+    if (m_videoCall != videoEnabled) {
+        m_videoCall = videoEnabled;
+        emit videoStateChanged();
+    }
+    if (videoEnabled && !AppConfig::instance().enableH264()) {
+        LOG_WARNING("Video call requested but H264 codec is disabled in settings");
+    }
 
     // 音频通话时临时禁用视频编解码器，确保 SDP 不包含 H264
     if (!videoEnabled) {
@@ -90,10 +101,16 @@ bool SipCall::makeCall(const QString& destination, bool videoEnabled)
         try {
             pjsua2::CallOpParam prm(true);
 
-            // 设置媒体流数量：音频通话不带视频 codec，避免 SDP 携带 H264
+            // 设置媒体流数量：视频通话携带 1 路视频流，纯音频不带视频流
             pjsua2::CallSetting callSetting;
             callSetting.audioCount = 1;
             callSetting.videoCount = videoEnabled ? 1 : 0;
+            callSetting.textCount = 0;
+            if (videoEnabled) {
+                // 主动请求关键帧（SIP INFO + RTCP PLI），加快对端首帧与画面恢复
+                callSetting.reqKeyframeMethod = PJSUA_VID_REQ_KEYFRAME_SIP_INFO
+                                              | PJSUA_VID_REQ_KEYFRAME_RTCP_PLI;
+            }
             prm.opt = callSetting;
 
             pjsua2::Call::makeCall(targetUri.toStdString(), prm);
@@ -106,7 +123,8 @@ bool SipCall::makeCall(const QString& destination, bool videoEnabled)
             break;
 
         } catch (const pjsua2::Error& err) {
-            LOG_ERROR("Failed to make call: " + QString::fromStdString(err.reason));
+            LOG_ERROR("Failed to make call: " + QString::fromStdString(err.reason)
+                      + " (status=" + QString::number(err.status) + ")");
             m_lastErrorIsAudioDevice = isAudioDeviceError(err.status);
 
             // 呼叫尚未建立（没有 INVITE 发出），重新选定可用声卡后可以安全重试
@@ -117,6 +135,7 @@ bool SipCall::makeCall(const QString& destination, bool videoEnabled)
             }
 
             setCallState(CallState::Disconnected);
+            cleanupVideo();
             break;
         }
     }
@@ -151,7 +170,8 @@ void SipCall::answerCall()
             return;
 
         } catch (const pjsua2::Error& err) {
-            LOG_ERROR("Failed to answer call: " + QString::fromStdString(err.reason));
+            LOG_ERROR("Failed to answer call: " + QString::fromStdString(err.reason)
+                      + " (status=" + QString::number(err.status) + ")");
             if (attempt == 0 && isAudioDeviceError(err.status)
                 && AudioDeviceManager::instance().recoverSoundDevices(true)) {
                 LOG_WARNING("Sound device unavailable, retrying answer after device recovery");
@@ -186,6 +206,7 @@ void SipCall::hangupCall()
         // 避免 pjsua_call_hangup 内部断言导致崩溃
         if (!this->isActive()) {
             LOG_INFO("Call not active, skip hangup: " + m_remoteNumber);
+            cleanupVideo();
             setCallState(CallState::Disconnected);
             return;
         }
@@ -200,6 +221,7 @@ void SipCall::hangupCall()
 
     } catch (const pjsua2::Error& err) {
         LOG_ERROR("Failed to hangup call: " + QString::fromStdString(err.reason));
+        cleanupVideo();
         setCallState(CallState::Disconnected);
     }
 }
@@ -401,24 +423,34 @@ void SipCall::muteSpeaker(bool mute)
 
 void SipCall::muteVideo(bool mute)
 {
+    m_videoMuted = mute;
+
+    if (!m_videoActive || m_videoMediaIndex < 0 || !SipEndpoint::instance().isInitialized()) {
+        LOG_INFO(mute ? "Video muted (video media not active)"
+                      : "Video unmuted (video media not active)");
+        return;
+    }
+
     try {
-        pjsua2::CallInfo ci = this->getInfo();
-
-        for (const auto& media : ci.media) {
-            if (media.type == PJMEDIA_TYPE_VIDEO && media.index >= 0) {
-                // 视频静音通过改变视频流方向（停止发送）实现
-                pjsua2::CallVidSetStreamParam param;
-                param.medIdx = media.index;
-                param.dir = mute ? PJMEDIA_DIR_NONE : PJMEDIA_DIR_ENCODING;
-                this->vidSetStream(PJSUA_CALL_VID_STRM_CHANGE_DIR, param);
+        pjsua2::CallVidSetStreamParam param;
+        param.medIdx = m_videoMediaIndex;
+        if (mute) {
+            // 静音：暂停视频流发送方向（TX），本地预览保持显示
+            this->vidSetStream(PJSUA_CALL_VID_STRM_STOP_TRANSMIT, param);
+            m_videoTransmitting = false;
+            LOG_INFO("Video muted (transmit stopped)");
+        } else {
+            // 取消静音：确保本地预览窗口存在（采集端复用它，避免自建隐藏窗口）
+            if (!m_localPreviewStarted) {
+                startLocalPreview(VideoDeviceManager::instance().currentCaptureDeviceId());
             }
+            param.dir = PJMEDIA_DIR_ENCODING_DECODING;
+            this->vidSetStream(PJSUA_CALL_VID_STRM_START_TRANSMIT, param);
+            m_videoTransmitting = true;
+            LOG_INFO("Video unmuted (transmit started)");
         }
-
-        m_videoMuted = mute;
-        LOG_INFO(mute ? "Video muted" : "Video unmuted");
-
     } catch (const pjsua2::Error& err) {
-        LOG_ERROR("Failed to mute video: " + QString::fromStdString(err.reason));
+        LOG_ERROR("Failed to change video transmit state: " + QString::fromStdString(err.reason));
     }
 }
 
@@ -461,6 +493,9 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
     case PJSIP_INV_STATE_CALLING:
         setCallState(m_direction == CallDirection::Incoming ? CallState::Ringing
                                                             : CallState::Calling);
+        if (m_direction == CallDirection::Incoming && !m_videoCall) {
+            detectVideoOffer();
+        }
         break;
 
     case PJSIP_INV_STATE_EARLY:
@@ -468,6 +503,7 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
 
     case PJSIP_INV_STATE_CONNECTING:
         setCallState(CallState::Connecting);
+        scheduleVideoRefresh();
         break;
 
     case PJSIP_INV_STATE_CONFIRMED:
@@ -478,12 +514,15 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
         }
         startDurationTimer();
         cancelAutoAnswer();
+        // hold/unhold 的 re-INVITE 完成后也在此重新同步视频状态
+        scheduleVideoRefresh();
         break;
 
     case PJSIP_INV_STATE_DISCONNECTED:
         stopDurationTimer();
         cancelAutoAnswer();
         stopRecording();
+        cleanupVideo();
         // 记录断开原因（SIP 状态码 + 原因文本）
         m_disconnectCode = ci.lastStatusCode;
         m_disconnectReason = QString::fromStdString(ci.lastReason);
@@ -554,6 +593,11 @@ void SipCall::onCallMediaState(pjsua2::OnCallMediaStateParam& prm)
         }
     }
 
+    // 视频媒体变更（激活/挂起/重建）：统一刷新远端画面嵌入与本地预览。
+    // 本回调运行在 pjsua 媒体线程且持有 PJSUA 锁，不能直接调用视频窗口 API
+    //（其内部会同步等待主线程，而主线程事件泵正等 PJSUA 锁），改为交由主线程 tick 执行
+    scheduleVideoRefresh();
+
     emit mediaStateChanged();
 }
 
@@ -619,6 +663,22 @@ void SipCall::tickDuration(int elapsedMs)
         }
     }
 
+    // 视频画面嵌入/发送重试：媒体刚就绪时远端窗口可能尚未创建完成，
+    // 由轮询链每 100ms 重试一次（mainThreadOnly 模式下独立 QTimer 不可靠）
+    if (m_videoRetryPending) {
+        m_videoRetryAccumMs += elapsedMs;
+        if (m_videoRetryAccumMs >= 100) {
+            m_videoRetryAccumMs %= 100;
+            ++m_videoRetryCount;
+            if (m_videoRetryCount > 20) {
+                m_videoRetryPending = false;
+                LOG_WARNING("Video media refresh retry exhausted for call " + m_remoteNumber);
+            } else {
+                refreshVideoMedia();
+            }
+        }
+    }
+
     if (!m_countDuration) {
         return;
     }
@@ -653,6 +713,370 @@ void SipCall::cancelAutoAnswer()
     if (m_autoAnswerPending) {
         m_autoAnswerPending = false;
         LOG_INFO("Auto-answer cancelled");
+    }
+}
+
+// ─── 视频通话 ──────────────────────────────────────────────────────────────
+
+void SipCall::detectVideoOffer()
+{
+    try {
+        pjsua2::CallInfo ci = this->getInfo();
+
+        bool hasVideo = (ci.remVideoCount > 0);
+        if (!hasVideo) {
+            auto checkMedia = [&hasVideo](const pjsua2::CallMediaInfoVector& list) {
+                for (const auto& m : list) {
+                    if (m.type == PJMEDIA_TYPE_VIDEO
+                        && (m.status != PJSUA_CALL_MEDIA_NONE || m.dir != PJMEDIA_DIR_NONE)) {
+                        hasVideo = true;
+                        return;
+                    }
+                }
+            };
+            checkMedia(ci.media);
+            if (!hasVideo) {
+                checkMedia(ci.provMedia);
+            }
+        }
+
+        if (hasVideo && !m_videoCall) {
+            m_videoCall = true;
+            LOG_INFO("Incoming call offers video: " + m_remoteNumber);
+            emit videoStateChanged();
+        }
+    } catch (const pjsua2::Error& err) {
+        LOG_WARNING("Failed to detect video offer: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::scheduleVideoRefresh()
+{
+    // 立即触发下一次主线程 tick 执行 refreshVideoMedia
+    m_videoRetryPending = true;
+    m_videoRetryAccumMs = 100;
+    m_videoRetryCount = 0;
+}
+
+void SipCall::scheduleVideoRetry()
+{
+    if (!m_videoRetryPending) {
+        m_videoRetryPending = true;
+        m_videoRetryAccumMs = 0;
+        m_videoRetryCount = 0;
+    }
+}
+
+void SipCall::refreshVideoMedia()
+{
+    if (!SipEndpoint::instance().isInitialized()) {
+        return;
+    }
+
+    try {
+        pjsua2::CallInfo ci = this->getInfo();
+
+        const pjsua2::CallMediaInfo* videoMedia = nullptr;
+        for (const auto& media : ci.media) {
+            if (media.type == PJMEDIA_TYPE_VIDEO
+                && media.status == PJSUA_CALL_MEDIA_ACTIVE) {
+                videoMedia = &media;
+                break;
+            }
+        }
+
+        if (!videoMedia) {
+            // 纯音频通话没有视频媒体可等待，停止重试避免空跑
+            if (!m_videoCall) {
+                m_videoRetryPending = false;
+            }
+            // 音频通话（或视频媒体尚未激活）无需处理；若此前有视频画面则清理
+            if (m_videoActive || m_remoteVideoAttached || m_localPreviewStarted) {
+                LOG_INFO("Video media not active, cleaning up video surfaces");
+                cleanupVideo();
+            }
+            return;
+        }
+
+        const bool prevVideoCall = m_videoCall;
+        const bool prevVideoActive = m_videoActive;
+        const bool prevRemoteVideo = m_remoteVideoAttached;
+        const bool prevLocalVideo = m_localPreviewStarted;
+
+        m_videoCall = true;
+        m_videoActive = true;
+        m_videoMediaIndex = static_cast<int>(videoMedia->index);
+
+        // ─── 远端视频渲染：把 PJSIP 建好的远端窗口渲染视图嵌入 UI 容器 ───
+        const bool remoteExpected = (videoMedia->dir & PJMEDIA_DIR_DECODING) != 0;
+        const int winId = static_cast<int>(videoMedia->videoIncomingWindowId);
+        const bool hasIncoming = remoteExpected && winId != PJSUA_INVALID_ID;
+        if (hasIncoming) {
+            if (!m_remoteVideoAttached || m_remoteVideoWinId != winId
+                || !VideoWindowBridge::instance().isRemoteAttached()) {
+                // hold/unhold 或 re-INVITE 会重建远端窗口：先解除旧画面再嵌入新窗口
+                if (m_remoteVideoAttached) {
+                    VideoWindowBridge::instance().detachRemoteWindow();
+                    m_remoteVideoAttached = false;
+                }
+                pjsua_vid_win_info wi;
+                pj_bzero(&wi, sizeof(wi));
+                pj_status_t status = pjsua_vid_win_get_info(
+                    static_cast<pjsua_vid_win_id>(winId), &wi);
+                const quintptr hwnd = (status == PJ_SUCCESS)
+                    ? reinterpret_cast<quintptr>(wi.hwnd.info.window) : 0;
+                if (hwnd != 0 && VideoWindowBridge::instance().attachRemoteWindow(hwnd)) {
+                    m_remoteVideoWinId = winId;
+                    m_remoteVideoAttached = true;
+                    m_videoRetryPending = false;
+                    m_videoRetryAccumMs = 0;
+                    m_videoRetryCount = 0;
+                    LOG_INFO("Remote video attached, winId=" + QString::number(winId));
+                } else {
+                    LOG_WARNING("Failed to attach remote video window, winId="
+                                + QString::number(winId)
+                                + ", getInfo status=" + QString::number(status));
+                    m_remoteVideoAttached = false;
+                    m_remoteVideoWinId = PJSUA_INVALID_ID;
+                    scheduleVideoRetry();
+                }
+            }
+        } else if (m_remoteVideoAttached) {
+            VideoWindowBridge::instance().detachRemoteWindow();
+            m_remoteVideoAttached = false;
+            m_remoteVideoWinId = PJSUA_INVALID_ID;
+        } else if (remoteExpected && winId == PJSUA_INVALID_ID) {
+            // 视频接收方向已协商但窗口尚未创建：稍后重试
+            scheduleVideoRetry();
+        }
+
+        // ─── 本地视频采集与预览 ────────────────────────────────────────────
+        const bool answered = m_direction == CallDirection::Incoming
+                           || ci.state == PJSIP_INV_STATE_CONNECTING
+                           || ci.state == PJSIP_INV_STATE_CONFIRMED;
+        const bool hasOutgoing = answered && (videoMedia->dir & PJMEDIA_DIR_ENCODING) != 0;
+        if (hasOutgoing) {
+            int desiredDev = VideoDeviceManager::instance().currentCaptureDeviceId();
+            if (desiredDev < 0) {
+                desiredDev = static_cast<int>(videoMedia->videoCapDev);
+            }
+            // 确保视频流采集设备与当前选择的摄像头一致（首次协商/切换后修正）
+            if (desiredDev >= 0 && static_cast<int>(videoMedia->videoCapDev) != desiredDev) {
+                try {
+                    pjsua2::CallVidSetStreamParam param;
+                    param.medIdx = m_videoMediaIndex;
+                    param.capDev = static_cast<pjmedia_vid_dev_index>(desiredDev);
+                    this->vidSetStream(PJSUA_CALL_VID_STRM_CHANGE_CAP_DEV, param);
+                } catch (const pjsua2::Error& err) {
+                    LOG_WARNING("Failed to align video capture device: "
+                                + QString::fromStdString(err.reason));
+                }
+            }
+            if (!m_localPreviewStarted) {
+                startLocalPreview(desiredDev);
+            }
+            // 未静音时确保视频流处于发送状态（幂等，覆盖 hold/unhold 后流被暂停的情况）
+            if (m_localPreviewStarted && !m_videoMuted) {
+                try {
+                    pjsua2::CallVidSetStreamParam param;
+                    param.medIdx = m_videoMediaIndex;
+                    param.dir = PJMEDIA_DIR_ENCODING_DECODING;
+                    this->vidSetStream(PJSUA_CALL_VID_STRM_START_TRANSMIT, param);
+                    if (!m_videoTransmitting) {
+                        m_videoTransmitting = true;
+                        LOG_INFO("Video transmit started, mediaIndex="
+                                 + QString::number(m_videoMediaIndex));
+                    }
+                } catch (const pjsua2::Error& err) {
+                    LOG_WARNING("Failed to start video transmit: "
+                                + QString::fromStdString(err.reason));
+                }
+            }
+        } else if (m_localPreviewStarted) {
+            // 未接通或方向不允许发送：不需要本地预览
+            stopLocalPreview();
+        }
+
+        if (m_videoCall != prevVideoCall || m_videoActive != prevVideoActive
+            || m_remoteVideoAttached != prevRemoteVideo
+            || m_localPreviewStarted != prevLocalVideo) {
+            emit videoStateChanged();
+        }
+    } catch (const pjsua2::Error& err) {
+        LOG_WARNING("refreshVideoMedia failed: " + QString::fromStdString(err.reason));
+    }
+}
+
+void SipCall::startLocalPreview(int devId)
+{
+    if (m_localPreviewStarted || !SipEndpoint::instance().isInitialized()) {
+        return;
+    }
+    if (devId < 0) {
+        devId = VideoDeviceManager::instance().currentCaptureDeviceId();
+    }
+    if (devId < 0) {
+        LOG_WARNING("No camera capture device available for video preview");
+        return;
+    }
+
+    // 防御：该设备若已有残留预览窗口，先停掉，避免 create_vid_win 走
+    // “PREVIEW 窗口已存在”分支
+    const pjmedia_vid_dev_index devIndex = static_cast<pjmedia_vid_dev_index>(devId);
+    if (pjsua_vid_preview_get_win(devIndex) != PJSUA_INVALID_ID) {
+        pj_status_t stopStatus = pjsua_vid_preview_stop(devIndex);
+        LOG_WARNING("Stopped stale preview for device " + QString::number(devId)
+                    + ", status=" + QString::number(stopStatus));
+    }
+
+    // 不传 wnd（OUTPUT_WINDOW）：PJSIP 2.17 Metal 渲染器 metal_init_view 中
+    // param 与 strm->param 为同一结构，先把 window 覆写为 MTKView 自身后再调
+    // set_cap(OUTPUT_WINDOW)，导致 “Cannot add view as subview of itself” 崩溃。
+    // 改为让 Metal 自建预览窗口，随后提取其中 MTKView 嵌入本地预览容器。
+    pjsua_vid_preview_param prm;
+    pjsua_vid_preview_param_default(&prm);
+    prm.show = PJ_TRUE;
+    prm.wnd_flags = 0;
+    prm.rend_id = PJMEDIA_VID_DEFAULT_RENDER_DEV;
+
+    pj_status_t status = pjsua_vid_preview_start(devIndex, &prm);
+    if (status != PJ_SUCCESS) {
+        LOG_ERROR("Failed to start local video preview, devId=" + QString::number(devId)
+                  + ", status=" + QString::number(status));
+        return;
+    }
+
+    const pjsua_vid_win_id winId = pjsua_vid_preview_get_win(devIndex);
+    pjsua_vid_win_info wi;
+    pj_bzero(&wi, sizeof(wi));
+    pj_status_t infoStatus = (winId != PJSUA_INVALID_ID)
+        ? pjsua_vid_win_get_info(winId, &wi) : PJ_EINVALIDOP;
+    const quintptr hwnd = (infoStatus == PJ_SUCCESS)
+        ? reinterpret_cast<quintptr>(wi.hwnd.info.window) : 0;
+    const bool embedded = hwnd != 0
+        && VideoWindowBridge::instance().attachLocalWindow(hwnd);
+    if (!embedded) {
+        // 非 macOS 平台或未能提取：保留 PJSIP 独立预览窗口继续工作，不算失败
+        LOG_WARNING("Local preview not embedded, devId=" + QString::number(devId)
+                    + ", winId=" + QString::number(static_cast<int>(winId))
+                    + ", hwnd=0x" + QString::number(static_cast<qulonglong>(hwnd), 16)
+                    + ", infoStatus=" + QString::number(infoStatus));
+    }
+
+    m_localPreviewStarted = true;
+    m_localPreviewDevId = devId;
+    m_localVideoWinId = static_cast<int>(winId);
+    LOG_INFO("Local video preview started, devId=" + QString::number(devId)
+             + ", winId=" + QString::number(m_localVideoWinId)
+             + ", embedded=" + (embedded ? "1" : "0"));
+}
+
+void SipCall::stopLocalPreview()
+{
+    if (!m_localPreviewStarted) {
+        return;
+    }
+
+    const int devId = m_localPreviewDevId;
+    m_localPreviewStarted = false;
+    m_localPreviewDevId = PJMEDIA_VID_INVALID_DEV;
+    m_localVideoWinId = PJSUA_INVALID_ID;
+
+    if (SipEndpoint::instance().isInitialized() && devId >= 0) {
+        pj_status_t status = pjsua_vid_preview_stop(static_cast<pjmedia_vid_dev_index>(devId));
+        if (status != PJ_SUCCESS) {
+            LOG_WARNING("pjsua_vid_preview_stop failed, devId=" + QString::number(devId)
+                        + ", status=" + QString::number(status));
+        }
+    }
+    VideoWindowBridge::instance().detachLocalWindow();
+    LOG_INFO("Local video preview stopped, devId=" + QString::number(devId));
+}
+
+void SipCall::cleanupVideo()
+{
+    m_videoRetryPending = false;
+    m_videoRetryAccumMs = 0;
+    m_videoRetryCount = 0;
+
+    const bool hadLocal = m_localPreviewStarted;
+    const bool hadRemote = m_remoteVideoAttached;
+    const bool hadActive = m_videoActive;
+
+    stopLocalPreview();
+
+    VideoWindowBridge::instance().detachRemoteWindow();
+    m_remoteVideoAttached = false;
+    m_remoteVideoWinId = PJSUA_INVALID_ID;
+    m_localVideoWinId = PJSUA_INVALID_ID;
+    m_videoActive = false;
+    m_videoMediaIndex = -1;
+    m_videoTransmitting = false;
+
+    if (hadLocal || hadRemote || hadActive) {
+        LOG_INFO("Video resources cleaned up for call " + m_remoteNumber);
+        emit videoStateChanged();
+    }
+}
+
+bool SipCall::switchVideoCaptureDevice(int devId)
+{
+    if (devId < 0 || !m_videoActive || m_videoMediaIndex < 0
+        || !SipEndpoint::instance().isInitialized()) {
+        LOG_WARNING("switchVideoCaptureDevice skipped: video not active, devId="
+                    + QString::number(devId));
+        return false;
+    }
+    if (m_localPreviewStarted && devId == m_localPreviewDevId) {
+        LOG_INFO("Camera already in use, devId=" + QString::number(devId));
+        return true;
+    }
+
+    try {
+        // 1. 先停发：cap_win_id 置为无效，确保后续 CHANGE_CAP_DEV 走“仅改字段”路径，
+        //    避免 pjsua 内部复杂切换/自建窗口（窗口参数与嵌入式渲染约定不一致）
+        if (m_videoTransmitting) {
+            pjsua2::CallVidSetStreamParam stopParam;
+            stopParam.medIdx = m_videoMediaIndex;
+            this->vidSetStream(PJSUA_CALL_VID_STRM_STOP_TRANSMIT, stopParam);
+            m_videoTransmitting = false;
+        }
+
+        // 2. 切换视频流采集设备（流未启动时仅更新 capDev 字段）
+        {
+            pjsua2::CallVidSetStreamParam devParam;
+            devParam.medIdx = m_videoMediaIndex;
+            devParam.capDev = static_cast<pjmedia_vid_dev_index>(devId);
+            this->vidSetStream(PJSUA_CALL_VID_STRM_CHANGE_CAP_DEV, devParam);
+        }
+
+        // 3. 重建本地预览窗口：旧设备窗口销毁，新设备窗口嵌入容器
+        if (m_localPreviewStarted) {
+            stopLocalPreview();
+            startLocalPreview(devId);
+        } else if (!m_videoMuted) {
+            startLocalPreview(devId);
+        }
+
+        // 4. 恢复发送
+        if (m_videoTransmitting == false && !m_videoMuted && m_localPreviewStarted) {
+            pjsua2::CallVidSetStreamParam startParam;
+            startParam.medIdx = m_videoMediaIndex;
+            startParam.dir = PJMEDIA_DIR_ENCODING_DECODING;
+            this->vidSetStream(PJSUA_CALL_VID_STRM_START_TRANSMIT, startParam);
+            m_videoTransmitting = true;
+        }
+
+        LOG_INFO(QString("Video capture device switched to devId=%1 (preview=%2, transmitting=%3)")
+                 .arg(devId)
+                 .arg(m_localPreviewStarted ? "on" : "off")
+                 .arg(m_videoTransmitting ? "on" : "off"));
+        emit videoStateChanged();
+        return m_localPreviewStarted;
+    } catch (const pjsua2::Error& err) {
+        LOG_ERROR("Failed to switch video capture device: "
+                  + QString::fromStdString(err.reason));
+        return false;
     }
 }
 
@@ -885,20 +1309,14 @@ void SipCall::saveVideoCodecPriorities()
     m_savedVideoCodecPriorities.clear();
     try {
         pjsua2::Endpoint& ep = pjsua2::Endpoint::instance();
-        pjsua2::CodecInfoVector2 codecs = ep.codecEnum2();
+        // 视频编解码器必须用独立接口枚举（codecEnum2 仅包含音频 codec）
+        pjsua2::CodecInfoVector2 codecs = ep.videoCodecEnum2();
         for (const auto& codec : codecs) {
-            std::string id = codec.codecId;
-            // 识别视频编解码器：H264, VP8, VP9, H263 等
-            if (id.find("H264") != std::string::npos ||
-                id.find("H263") != std::string::npos ||
-                id.find("VP8")  != std::string::npos ||
-                id.find("VP9")  != std::string::npos) {
-                if (codec.priority > 0) {
-                    CodecPriority cp;
-                    cp.codecId = id;
-                    cp.priority = codec.priority;
-                    m_savedVideoCodecPriorities.push_back(cp);
-                }
+            if (codec.priority > 0) {
+                CodecPriority cp;
+                cp.codecId = codec.codecId;
+                cp.priority = codec.priority;
+                m_savedVideoCodecPriorities.push_back(cp);
             }
         }
         if (!m_savedVideoCodecPriorities.empty()) {
@@ -915,7 +1333,7 @@ void SipCall::disableVideoCodecs()
     try {
         pjsua2::Endpoint& ep = pjsua2::Endpoint::instance();
         for (const auto& cp : m_savedVideoCodecPriorities) {
-            ep.codecSetPriority(cp.codecId, 0);
+            ep.videoCodecSetPriority(cp.codecId, 0);
             LOG_INFO("Disabled video codec: " + QString::fromStdString(cp.codecId));
         }
     } catch (const pjsua2::Error& err) {
@@ -928,7 +1346,7 @@ void SipCall::restoreVideoCodecPriorities()
     try {
         pjsua2::Endpoint& ep = pjsua2::Endpoint::instance();
         for (const auto& cp : m_savedVideoCodecPriorities) {
-            ep.codecSetPriority(cp.codecId, cp.priority);
+            ep.videoCodecSetPriority(cp.codecId, static_cast<pj_uint8_t>(cp.priority));
             LOG_INFO("Restored video codec " + QString::fromStdString(cp.codecId) +
                      " priority=" + QString::number(cp.priority));
         }

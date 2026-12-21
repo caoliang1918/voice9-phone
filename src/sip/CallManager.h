@@ -50,6 +50,10 @@ class CallManager : public QObject
     Q_PROPERTY(bool    isOnHold         READ isOnHold         NOTIFY callStateChanged)
     Q_PROPERTY(bool    isAudioMuted     READ isAudioMuted     NOTIFY callStateChanged)
     Q_PROPERTY(bool    isVideoMuted     READ isVideoMuted     NOTIFY callStateChanged)
+    Q_PROPERTY(bool    isVideoCall      READ isVideoCall      NOTIFY callStateChanged)
+    Q_PROPERTY(bool    isVideoActive    READ isVideoActive    NOTIFY callStateChanged)
+    Q_PROPERTY(bool    hasRemoteVideo   READ hasRemoteVideo   NOTIFY callStateChanged)
+    Q_PROPERTY(bool    hasLocalVideo    READ hasLocalVideo    NOTIFY callStateChanged)
     Q_PROPERTY(bool    autoAnswering    READ autoAnswering    NOTIFY callStateChanged)
     Q_PROPERTY(int     autoAnswerCountdown READ autoAnswerCountdown NOTIFY autoAnswerCountdownChanged)
     Q_PROPERTY(QString callStateText    READ callStateText    NOTIFY callStateChanged)
@@ -79,6 +83,7 @@ public:
     Q_INVOKABLE void muteAudio(bool mute);
     Q_INVOKABLE void muteSpeaker(bool mute);
     Q_INVOKABLE void muteVideo(bool mute);
+    Q_INVOKABLE void switchCameraDevice(int devId);
     Q_INVOKABLE void sendDtmf(const QString& digits);
 
     /**
@@ -99,6 +104,10 @@ public:
     bool isOnHold() const;
     bool isAudioMuted() const;
     bool isVideoMuted() const;
+    bool isVideoCall() const;
+    bool isVideoActive() const;
+    bool hasRemoteVideo() const;
+    bool hasLocalVideo() const;
     bool autoAnswering() const;
     int autoAnswerCountdown() const { return m_autoAnswerCountdown; }
     QString callStateText() const;

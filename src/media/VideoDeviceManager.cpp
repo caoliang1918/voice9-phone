@@ -1,4 +1,6 @@
 #include "VideoDeviceManager.h"
+#include "config/AppConfig.h"
+#include "sip/CallManager.h"
 #include "utils/Logger.h"
 #include "sip/pjsua2_compat.h"
 
@@ -27,15 +29,34 @@ void VideoDeviceManager::refreshDevices()
         pjsua2::VideoDevInfoVector2 devInfos = pjsua2::Endpoint::instance().vidDevManager().enumDev2();
 
         m_cameraDevices.clear();
+        m_captureDeviceIds.clear();
 
         for (const auto& devInfo : devInfos) {
             // 只添加有采集能力的设备
             if (devInfo.dir & PJMEDIA_DIR_ENCODING) {
-                m_cameraDevices.append(QString::fromStdString(devInfo.name));
+                const QString name = QString::fromStdString(devInfo.name);
+                m_cameraDevices.append(name);
+                m_captureDeviceIds.append(static_cast<int>(devInfo.id));
+                LOG_INFO(QString("Camera[%1]: devId=%2 name=%3")
+                         .arg(m_cameraDevices.size() - 1)
+                         .arg(static_cast<int>(devInfo.id))
+                         .arg(name));
             }
         }
 
-        LOG_INFO("Found " + QString::number(m_cameraDevices.size()) + " camera devices");
+        // 恢复持久化的摄像头选择（越界时回退到第一路）
+        int saved = AppConfig::instance().videoCaptureDevice();
+        if (saved < 0 || saved >= m_cameraDevices.size()) {
+            saved = 0;
+        }
+        if (m_currentCameraDevice != saved) {
+            m_currentCameraDevice = saved;
+            emit currentDeviceChanged();
+        }
+
+        LOG_INFO("Found " + QString::number(m_cameraDevices.size()) +
+                 " camera devices, current=" + QString::number(m_currentCameraDevice) +
+                 " (devId=" + QString::number(currentCaptureDeviceId()) + ")");
         emit devicesChanged();
 
     } catch (const pjsua2::Error& err) {
@@ -43,30 +64,34 @@ void VideoDeviceManager::refreshDevices()
     }
 }
 
+int VideoDeviceManager::currentCaptureDeviceId() const
+{
+    if (m_currentCameraDevice < 0 || m_currentCameraDevice >= m_captureDeviceIds.size()) {
+        return PJMEDIA_VID_DEFAULT_CAPTURE_DEV;
+    }
+    return m_captureDeviceIds.at(m_currentCameraDevice);
+}
+
 void VideoDeviceManager::setCameraDevice(int index)
 {
-    try {
-        pjsua2::VideoDevInfoVector2 devInfos = pjsua2::Endpoint::instance().vidDevManager().enumDev2();
-
-        int captureIndex = 0;
-        for (const auto& devInfo : devInfos) {
-            if (devInfo.dir & PJMEDIA_DIR_ENCODING) {
-                if (captureIndex == index) {
-                    // 记录当前选择的采集设备
-                    m_currentCameraDevice = index;
-                    emit currentDeviceChanged();
-                    LOG_INFO("Camera device set to: " + QString::fromStdString(devInfo.name));
-                    return;
-                }
-                captureIndex++;
-            }
-        }
-
+    if (index < 0 || index >= m_cameraDevices.size()) {
         LOG_WARNING("Camera device index out of range: " + QString::number(index));
-
-    } catch (const pjsua2::Error& err) {
-        LOG_ERROR("Failed to set camera device: " + QString::fromStdString(err.reason));
+        return;
     }
+
+    const bool sameIndex = (index == m_currentCameraDevice);
+    m_currentCameraDevice = index;
+    AppConfig::instance().setVideoCaptureDevice(index);
+    if (!sameIndex) {
+        emit currentDeviceChanged();
+    }
+
+    const int devId = currentCaptureDeviceId();
+    LOG_INFO("Camera device set to: " + m_cameraDevices.at(index) +
+             " (devId=" + QString::number(devId) + ")");
+
+    // 通话中切换摄像头：通知当前活跃通话热切换采集设备（无通话时为空操作）
+    CallManager::instance().switchCameraDevice(devId);
 }
 
 void VideoDeviceManager::setVideoEnabled(bool enabled)

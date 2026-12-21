@@ -90,6 +90,11 @@ Item {
             callManager.makeCall(number, false)
     }
 
+    function dialVideo() {
+        if (canCall)
+            callManager.makeCall(number, true)
+    }
+
     Connections {
         target: callManager
         function onCallFailed(reason) {
@@ -184,15 +189,63 @@ Item {
             onDigitPressed: function(digit) { dialerView.appendDigit(digit) }
         }
 
-        // ── 操作行：左侧占位 | 呼叫 | 删除（与键盘三列对齐）──
+        // ── 操作行：视频呼叫 | 呼叫 | 删除（与键盘三列对齐）──
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 22
             spacing: numberPad.columnSpacing
 
-            Item {
+            // 视频呼叫按钮（圆形青绿 + 摄像机图标），无号码时淡化禁用
+            AbstractButton {
+                id: videoCallButton
                 Layout.preferredWidth: numberPad.buttonSize
                 Layout.preferredHeight: numberPad.buttonSize
+                enabled: dialerView.canCall
+                focusPolicy: Qt.NoFocus
+                hoverEnabled: true
+                onClicked: dialerView.dialVideo()
+
+                HoverHandler { cursorShape: videoCallButton.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+
+                ToolTip.visible: hovered
+                ToolTip.delay: 700
+                ToolTip.text: "Video call"
+
+                background: Item {
+                    // 悬停光晕
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: parent.width + 10
+                        height: width
+                        radius: width / 2
+                        color: Theme.accent
+                        opacity: videoCallButton.enabled && videoCallButton.hovered ? 0.18 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: videoCallButton.pressed ? Theme.accentPressed : Theme.accent
+                        opacity: videoCallButton.enabled ? 1 : 0.35
+                        scale: videoCallButton.pressed ? 0.94 : 1.0
+
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                        Behavior on scale { NumberAnimation { duration: 100 } }
+                    }
+                }
+
+                contentItem: Item {
+                    Image {
+                        anchors.centerIn: parent
+                        width: 26
+                        height: 26
+                        sourceSize: Qt.size(26, 26)
+                        source: "qrc:/icons/video_white.svg"
+                        fillMode: Image.PreserveAspectFit
+                    }
+                }
             }
 
             // 呼叫按钮（圆形绿色 + 电话图标），无号码时淡化禁用

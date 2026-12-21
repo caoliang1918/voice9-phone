@@ -12,7 +12,10 @@ Rectangle {
 
     // 通话界面存在期间持续采集麦克风/扬声器电平，驱动音量柱实时波动；
     // 设置页也会启停同一监测（单例共享定时器，互不影响）
-    Component.onCompleted: audioDeviceManager.startLevelMonitor()
+    Component.onCompleted: {
+        audioDeviceManager.startLevelMonitor()
+        syncVideoSurfaces()
+    }
     Component.onDestruction: audioDeviceManager.stopLevelMonitor()
 
     property bool isIncoming: callManager.isIncoming
@@ -20,6 +23,47 @@ Rectangle {
     property string remoteName: callManager.remoteName
     property int duration: callManager.callDuration
     property string stateText: callManager.callStateText
+
+    // 视频通话状态（驱动视频舞台与本地预览占位）
+    property bool isVideoCall: callManager.isVideoCall
+    property bool hasRemoteVideo: callManager.hasRemoteVideo
+    property bool hasLocalVideo: callManager.hasLocalVideo
+
+    // 原生视频层始终浮在 QML 之上：窗口尺寸/可见性/遮挡面板变化时重新同步
+    onWidthChanged: syncVideoSurfaces()
+    onHeightChanged: syncVideoSurfaces()
+    onVisibleChanged: syncVideoSurfaces()
+    onShowKeypadChanged: syncVideoSurfaces()
+    onShowStatsChanged: syncVideoSurfaces()
+    onIsVideoCallChanged: syncVideoSurfaces()
+    onHasRemoteVideoChanged: syncVideoSurfaces()
+    onHasLocalVideoChanged: syncVideoSurfaces()
+
+    // 把远端视频舞台与本地预览占位的 QML 坐标换算为窗口逻辑坐标，下发给原生桥
+    function syncVideoSurfaces() {
+        if (!videoBridge)
+            return
+        var allowed = callView.visible && callManager.hasActiveCall
+                      && !callManager.isRinging && !callView.showKeypad
+                      && !callView.showStats && !transferDialog.opened
+        var showRemote = allowed && callView.isVideoCall && callView.hasRemoteVideo
+        if (showRemote) {
+            var rp = videoStage.mapToItem(callView, 0, 0)
+            videoBridge.setRemoteGeometry(Math.round(rp.x), Math.round(rp.y),
+                                          Math.round(videoStage.width), Math.round(videoStage.height))
+            videoBridge.setRemoteCornerRadius(16)
+        }
+        // 即使隐藏也每次下发几何/可见性：PJSIP 新挂载的 MTKView 需要重新适配
+        videoBridge.setRemoteVisible(showRemote)
+        var showLocal = allowed && callView.isVideoCall && callView.hasLocalVideo
+        if (showLocal) {
+            var lp = localPreviewBox.mapToItem(callView, 0, 0)
+            videoBridge.setLocalGeometry(Math.round(lp.x), Math.round(lp.y),
+                                         Math.round(localPreviewBox.width), Math.round(localPreviewBox.height))
+            videoBridge.setLocalCornerRadius(12)
+        }
+        videoBridge.setLocalVisible(showLocal)
+    }
 
     // 内联 DTMF 键盘是否展开（点击左上角九宫格按钮切换）
     property bool showKeypad: false
@@ -229,10 +273,42 @@ Rectangle {
                         onClicked: callView.showStats = !callView.showStats
                     }
                 }
+
+                // 切换摄像头（视频通话且存在多个摄像头时显示）
+                Item {
+                    width: 44
+                    height: 44
+                    visible: callManager.isVideoCall && videoDeviceManager.cameraDevices.length > 1
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 22
+                        color: "#1AFFFFFF"
+                    }
+
+                    Image {
+                        anchors.centerIn: parent
+                        width: 22
+                        height: 22
+                        source: "qrc:/icons/video_white.svg"
+                        sourceSize: Qt.size(44, 44)
+                        fillMode: Image.PreserveAspectFit
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            var count = videoDeviceManager.cameraDevices.length
+                            if (count > 1)
+                                videoDeviceManager.setCameraDevice((videoDeviceManager.currentCameraDevice + 1) % count)
+                        }
+                    }
+                }
             }
         }
 
-        // ── 中间：头像 + 联系人信息 ────────────────────────────────────
+        // ── 中间：视频舞台 / 头像 + 联系人信息 ──────────────────────────
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -240,6 +316,8 @@ Rectangle {
             ColumnLayout {
                 anchors.centerIn: parent
                 spacing: 14
+                // 视频通话隐藏头像（振铃时保留头像展示来电信息）
+                visible: !callView.isVideoCall || callManager.isRinging
 
                 // 头像
                 Item {
@@ -326,6 +404,90 @@ Rectangle {
                     color: callManager.hasActiveCall && !callManager.isRinging ? Theme.success : Theme.warning
                     Layout.alignment: Qt.AlignHCenter
                     visible: text !== "" && text !== "Idle"
+                }
+            }
+
+            // 视频舞台：原生远端视频层叠在此矩形之上（坐标由 syncVideoSurfaces 下发）
+            Rectangle {
+                id: videoStage
+                anchors.fill: parent
+                anchors.margins: 16
+                radius: 16
+                color: "#0B0F14"
+                clip: true
+                visible: callView.isVideoCall && !callManager.isRinging
+                onXChanged: callView.syncVideoSurfaces()
+                onYChanged: callView.syncVideoSurfaces()
+                onWidthChanged: callView.syncVideoSurfaces()
+                onHeightChanged: callView.syncVideoSurfaces()
+                onVisibleChanged: callView.syncVideoSurfaces()
+
+                // 未收到远端视频时显示联系人信息
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    spacing: 12
+                    visible: !callView.hasRemoteVideo
+
+                    Label {
+                        text: callManager.remoteName !== "" ? callManager.remoteName
+                                                            : (callManager.remoteNumber !== "" ? callManager.remoteNumber : "Unknown")
+                        font.pixelSize: 24
+                        font.weight: Font.Medium
+                        color: "#FFFFFF"
+                        Layout.alignment: Qt.AlignHCenter
+                    }
+
+                    Label {
+                        text: {
+                            var num = callManager.remoteNumber
+                            if (num === "") return ""
+                            // 从通话所属账号 ID（username@server:port）中提取 server:port；
+                            // 多账号下来电可能落在非默认账号，不能用默认账号拼接
+                            var accId = callManager.activeCallAccountId
+                            if (accId === "") accId = accountManager.defaultAccountId
+                            var server = accId.indexOf('@') >= 0
+                                       ? accId.substring(accId.indexOf('@') + 1)
+                                       : ""
+                            return "sip:" + num + "@" + server
+                        }
+                        font.pixelSize: 13
+                        color: "#9AA4AF"
+                        Layout.alignment: Qt.AlignHCenter
+                    }
+
+                    Label {
+                        text: callView.stateText
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        color: Theme.success
+                        Layout.alignment: Qt.AlignHCenter
+                        visible: text !== "" && text !== "Idle"
+                    }
+                }
+
+                // 本地预览小窗（原生摄像头预览层叠在其上）
+                Item {
+                    id: localPreviewBox
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.topMargin: 14
+                    anchors.rightMargin: 14
+                    width: 176
+                    height: 132
+                    visible: callView.hasLocalVideo
+                    onXChanged: callView.syncVideoSurfaces()
+                    onYChanged: callView.syncVideoSurfaces()
+                    onWidthChanged: callView.syncVideoSurfaces()
+                    onHeightChanged: callView.syncVideoSurfaces()
+                    onVisibleChanged: callView.syncVideoSurfaces()
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 12
+                        color: "#0B0F14"
+                        border.width: 1
+                        border.color: "#33FFFFFF"
+                    }
                 }
             }
         }
@@ -689,6 +851,10 @@ Rectangle {
             callView.dtmfInput = ""
             callView.showKeypad = false
             callView.showStats = false
+            callView.syncVideoSurfaces()
+        }
+        function onCallStateChanged() {
+            callView.syncVideoSurfaces()
         }
     }
 
@@ -874,6 +1040,7 @@ Rectangle {
         // Dialog 子项用 Layout.fillWidth 时隐式宽度会反过来撑大弹窗导致出界，
         // 显式限定内容区宽度
         contentWidth: 350 - leftPadding - rightPadding
+        onOpenedChanged: callView.syncVideoSurfaces()
 
         // 不用 standardButtons: Dialog.Close，其文案跟随系统语言（中文环境显示"关闭"），
         // 自定义英文 Close 保持界面语言一致

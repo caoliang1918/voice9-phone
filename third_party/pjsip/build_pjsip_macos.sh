@@ -36,6 +36,16 @@ fi
 tar xzf "${PJSIP_VERSION}.tar.gz"
 cd "pjproject-${PJSIP_VERSION}"
 
+# ─── 应用本地补丁（Metal 渲染器死锁/崩溃修复） ─────────────────────────────────
+PATCH_DIR="${SCRIPT_DIR}/patches"
+if [ -d "${PATCH_DIR}" ]; then
+    for p in "${PATCH_DIR}"/*.patch; do
+        [ -f "$p" ] || continue
+        echo "应用补丁: $(basename "$p")"
+        patch -p1 --forward --batch < "$p" || true
+    done
+fi
+
 # ─── 2. 配置 config_site.h ───────────────────────────────────────────────────
 echo ""
 echo "[2/6] 配置编译选项..."

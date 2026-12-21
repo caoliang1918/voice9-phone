@@ -99,9 +99,16 @@ public:
     void muteSpeaker(bool mute);
 
     /**
-     * @brief 静音/取消静音视频
+     * @brief 静音/取消静音视频（停发/恢复，本地预览保留）
      */
     void muteVideo(bool mute);
+
+    /**
+     * @brief 切换视频采集设备（通话中热切换，不重协商）
+     * @param devId PJSIP 真实采集设备 ID
+     * @return 是否切换成功
+     */
+    bool switchVideoCaptureDevice(int devId);
 
     /**
      * @brief 发送 DTMF 信号
@@ -119,6 +126,17 @@ public:
     bool isVideoMuted() const { return m_videoMuted; }
     bool isOnHold() const { return m_callState == CallState::OnHold; }
     bool isAutoAnswering() const { return m_autoAnswerPending; }
+
+    // ─── 视频状态 ────────────────────────────────────────────────────────────
+
+    // 本通话是否为视频通话（外呼显式指定，或来电 SDP 含视频媒体）
+    bool isVideoCall() const { return m_videoCall; }
+    // 视频媒体是否已激活（协商成功、可收发视频）
+    bool isVideoActive() const { return m_videoActive; }
+    // 远端视频画面是否已嵌入 UI 容器
+    bool hasRemoteVideo() const { return m_remoteVideoAttached; }
+    // 本地预览是否已启动并嵌入 UI 容器
+    bool hasLocalVideo() const { return m_localPreviewStarted; }
 
     // 断开原因（SIP 状态码 + 原因文本）
     int disconnectCode() const { return m_disconnectCode; }
@@ -146,6 +164,16 @@ public:
      * @brief 置为振铃状态（来电时由 CallManager 调用）
      */
     void setRinging() { setCallState(CallState::Ringing); }
+
+    /**
+     * @brief 检测来电 SDP 是否携带视频 offer（有则置 m_videoCall 并通知）
+     */
+    void detectVideoOffer();
+
+    /**
+     * @brief 清理视频资源（停止本地预览、解除远端画面嵌入、重置视频状态）
+     */
+    void cleanupVideo();
 
     /**
      * @brief 向主叫发送 180 Ringing 响应
@@ -182,6 +210,7 @@ signals:
     void stateChanged();
     void mediaStateChanged();
     void durationUpdated();
+    void videoStateChanged();
     // REFER 转接受理状态（SIP 状态码，2xx 表示服务端已受理）
     void transferStatusReceived(int statusCode);
 
@@ -197,6 +226,13 @@ private:
     void restoreVideoCodecPriorities();
     void disableVideoCodecs();
 
+    // 视频通话：媒体状态刷新、本地预览与远端画面嵌入
+    void refreshVideoMedia();
+    void startLocalPreview(int devId);
+    void stopLocalPreview();
+    void scheduleVideoRefresh();
+    void scheduleVideoRetry();
+
     // 通话录音（双声道：左=本机麦克风，右=对方语音）
     void startRecording(pjsua2::AudioMedia& callAudio, pjsua2::AudioMedia& micAudio);
     void stopRecording();
@@ -211,6 +247,22 @@ private:
     int m_durationAccumMs = 0;
     bool m_audioMuted = false;
     bool m_videoMuted = false;
+
+    // ─── 视频通话状态 ──────────────────────────────────────────────────────────
+    bool m_videoCall = false;            // 本通话为视频通话
+    bool m_videoActive = false;          // 视频媒体已激活
+    bool m_remoteVideoAttached = false;  // 远端画面已嵌入容器
+    bool m_localPreviewStarted = false;  // 本地预览已启动
+    bool m_videoTransmitting = false;    // 视频流处于发送状态
+    int  m_videoMediaIndex = -1;         // 视频媒体在 SDP 中的 index
+    int  m_localPreviewDevId = -1;       // 预览使用的采集设备 ID（PJMEDIA_VID_INVALID_DEV）
+    int  m_remoteVideoWinId = -1;        // 远端视频窗口 ID（PJSUA_INVALID_ID）
+    int  m_localVideoWinId = -1;         // 本地预览窗口 ID（PJSUA_INVALID_ID）
+
+    // 远端画面/发送状态重试：由 tickDuration 累加驱动（mainThreadOnly 模式下不能用独立 QTimer）
+    bool m_videoRetryPending = false;
+    int  m_videoRetryAccumMs = 0;
+    int  m_videoRetryCount = 0;
 
     int m_disconnectCode = 0;
     QString m_disconnectReason;

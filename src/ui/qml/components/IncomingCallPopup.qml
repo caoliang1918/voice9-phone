@@ -164,15 +164,52 @@ Window {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 2
 
-                Label {
+                RowLayout {
                     Layout.fillWidth: true
-                    text: callManager.remoteName !== ""
-                          ? callManager.remoteName
-                          : callManager.remoteNumber
-                    color: Theme.textPrimary
-                    font.pixelSize: 20
-                    font.bold: true
-                    elide: Text.ElideRight
+                    spacing: 8
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: callManager.remoteName !== ""
+                              ? callManager.remoteName
+                              : callManager.remoteNumber
+                        color: Theme.textPrimary
+                        font.pixelSize: 20
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+
+                    // 视频来电标识
+                    Rectangle {
+                        visible: callManager.isVideoCall
+                        Layout.alignment: Qt.AlignVCenter
+                        implicitWidth: videoBadgeRow.implicitWidth + 16
+                        implicitHeight: 22
+                        radius: 11
+                        color: Theme.accent
+
+                        Row {
+                            id: videoBadgeRow
+                            anchors.centerIn: parent
+                            spacing: 4
+
+                            Image {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 12
+                                height: 12
+                                sourceSize: Qt.size(12, 12)
+                                source: "qrc:/icons/video_white.svg"
+                                fillMode: Image.PreserveAspectFit
+                            }
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Video"
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                                color: "#FFFFFF"
+                            }
+                        }
+                    }
                 }
 
                 Label {

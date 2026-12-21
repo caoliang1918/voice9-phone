@@ -3,6 +3,7 @@
 #include "SipEndpoint.h"
 #include "CallManager.h"
 #include "config/AppConfig.h"
+#include "media/VideoDeviceManager.h"
 #include "utils/Logger.h"
 
 #include <QTimer>
@@ -160,6 +161,22 @@ bool SipAccount::configure(const QString& server,
             accConfig.mediaConfig.srtpSecureSignaling = PJ_FALSE;
             LOG_INFO("Media encryption configured: None");
         }
+
+        // 视频配置：窗口嵌入由 SipCall + VideoWindowBridge 接管，账号侧关闭自动弹窗/自动发送
+        accConfig.videoConfig.autoShowIncoming = PJ_FALSE;
+        accConfig.videoConfig.autoTransmitOutgoing = PJ_FALSE;
+        accConfig.videoConfig.windowFlags = 0;
+        accConfig.videoConfig.defaultCaptureDevice = static_cast<pjmedia_vid_dev_index>(
+            VideoDeviceManager::instance().currentCaptureDeviceId());
+        accConfig.videoConfig.defaultRenderDevice = PJMEDIA_VID_DEFAULT_RENDER_DEV;
+        accConfig.videoConfig.rateControlMethod = PJMEDIA_VID_STREAM_RC_SIMPLE_BLOCKING;
+        if (AppConfig::instance().uploadBandwidth() > 0) {
+            accConfig.videoConfig.rateControlBandwidth =
+                static_cast<unsigned>(AppConfig::instance().uploadBandwidth()) * 1000;
+        }
+        LOG_INFO(QString("Video config: capture dev=%1, upload bandwidth=%2")
+                 .arg(accConfig.videoConfig.defaultCaptureDevice)
+                 .arg(accConfig.videoConfig.rateControlBandwidth));
 
         // 应用配置
         this->create(accConfig);
