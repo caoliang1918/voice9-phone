@@ -95,6 +95,22 @@ log_info "Deploying Qt frameworks and dylibs..."
 
 # ── 3. 兜底补齐 macdeployqt 漏掉的第三方动态库（递归处理依赖链）──────────
 log_info "Checking for missing third-party dylibs..."
+
+# sdl2-compat 的 libSDL2 在运行时 dlopen libSDL3（非链接依赖，otool/macdeployqt
+# 均无法发现），缺失时 dyld 初始化阶段直接 abort（Failed loading SDL3 library.）
+if [ -f "$FRAMEWORKS/libSDL2-2.0.0.dylib" ] && [ ! -f "$FRAMEWORKS/libSDL3.0.dylib" ]; then
+    for src in /opt/homebrew/lib/libSDL3.0.dylib /usr/local/lib/libSDL3.0.dylib; do
+        if [ -f "$src" ]; then
+            cp -L "$src" "$FRAMEWORKS/libSDL3.0.dylib"
+            ln -sf libSDL3.0.dylib "$FRAMEWORKS/libSDL3.dylib"
+            install_name_tool -id "@executable_path/../Frameworks/libSDL3.0.dylib" \
+                "$FRAMEWORKS/libSDL3.0.dylib" 2>/dev/null || true
+            log_info "  copied: libSDL3.0.dylib (sdl2-compat runtime dependency)"
+            break
+        fi
+    done
+fi
+
 for _round in 1 2 3 4 5; do
     FOUND=0
     # 主二进制中残留的第三方引用

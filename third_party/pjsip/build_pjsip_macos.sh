@@ -56,8 +56,17 @@ cat > pjlib/include/pj/config_site.h << 'EOF'
 /* 启用视频支持 */
 #define PJMEDIA_HAS_VIDEO 1
 
-/* 启用 FFmpeg 支持 (H.264) */
+/* 启用 FFmpeg 支持 */
 #define PJMEDIA_HAS_FFMPEG 1
+
+/* 启用 macOS 原生 VideoToolbox H.264 编解码器。
+   PJSIP 2.17 的 FFmpeg 视频后端无法用 FFmpeg 9 头文件编译
+   （AVCodec.pix_fmts / supported_framerates 在 FFmpeg 9 中已移除），
+   改用系统自带的 VideoToolbox 硬件编解码 */
+#define PJMEDIA_HAS_VID_TOOLBOX_CODEC 1
+
+/* 关闭 FFmpeg 视频编解码器，避免编译不兼容的 ffmpeg_vid_codecs.c */
+#define PJMEDIA_HAS_FFMPEG_VID_CODEC 0
 
 /* 启用 G.729 编解码器 (bcg729) */
 #define PJMEDIA_HAS_BCG729 1
@@ -124,9 +133,14 @@ fi
 echo ""
 echo "[4/6] 运行 configure..."
 
-export CFLAGS="-I/usr/local/include -I/opt/homebrew/include"
+# FFmpeg 头文件必须排在 /usr/local/include 之前：x86 Homebrew 可能残留旧版
+# libavcodec 头文件（如 FFmpeg 7，仍含 AVCodec.pix_fmts），若排在前面会与链接的
+# FFmpeg 9 库 ABI 错位，导致 ffmpeg 视频编解码器注册失败
+# （videoCodecEnum2 为空、INVITE SDP 视频端口为 0）
+FFMPEG_PREFIX="$(brew --prefix ffmpeg)"
+export CFLAGS="-I${FFMPEG_PREFIX}/include -I/usr/local/include -I/opt/homebrew/include"
 export LDFLAGS="-L/usr/local/lib -L/opt/homebrew/lib -L/opt/homebrew/opt/gnutls/lib"
-export CPPFLAGS="-I/usr/local/include -I/opt/homebrew/include -I/opt/homebrew/opt/gnutls/include"
+export CPPFLAGS="-I${FFMPEG_PREFIX}/include -I/usr/local/include -I/opt/homebrew/include -I/opt/homebrew/opt/gnutls/include"
 
 # 临时重命名系统级 x86_64 bcg729 库，避免 configure 误检测
 if [ -f /usr/local/lib/libbcg729.a ]; then
@@ -157,7 +171,18 @@ for d in pjmedia/build/output/pjmedia-codec-*; do
 done
 
 # 只编译库，跳过测试程序（测试程序链接 GnuTLS 会失败）
-make -j$(sysctl -n hw.ncpu) lib || true
+# 注意：不能用 `|| true` 吞掉错误，否则编译失败时会静默沿用 install 里的旧库
+if ! make -j$(sysctl -n hw.ncpu) lib > /tmp/pjsip_build.log 2>&1; then
+    echo "PJSIP 编译失败，错误摘要（完整日志见 /tmp/pjsip_build.log）："
+    grep -n "error:" /tmp/pjsip_build.log | head -20 || tail -30 /tmp/pjsip_build.log
+    exit 1
+fi
+
+# 校验 VideoToolbox H.264 编解码器符号已编入库中
+if ! nm pjmedia/lib/libpjmedia-codec-*.a 2>/dev/null | grep -q "T _pjmedia_codec_vid_toolbox_init"; then
+    echo "错误: libpjmedia-codec 中未找到 VideoToolbox 编解码器符号"
+    exit 1
+fi
 
 # ─── 6. 安装 ──────────────────────────────────────────────────────────────────
 echo ""
