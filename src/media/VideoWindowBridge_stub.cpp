@@ -44,3 +44,5 @@ void VideoWindowBridge::setRemoteCornerRadius(int) {}
 void VideoWindowBridge::setLocalGeometry(int, int, int, int) {}
 void VideoWindowBridge::setLocalVisible(bool) {}
 void VideoWindowBridge::setLocalCornerRadius(int) {}
+void VideoWindowBridge::setRemoteVideoSize(int, int) {}
+void VideoWindowBridge::setLocalVideoSize(int, int) {}

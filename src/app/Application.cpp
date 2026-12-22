@@ -216,6 +216,7 @@ void Application::setupConnections()
     };
     QObject::connect(&AppConfig::instance(), &AppConfig::enableG729Changed, reconfigureCodecs);
     QObject::connect(&AppConfig::instance(), &AppConfig::enableH264Changed, reconfigureCodecs);
+    QObject::connect(&AppConfig::instance(), &AppConfig::uploadBandwidthChanged, reconfigureCodecs);
 }
 
 TrayManager* Application::trayManager() const

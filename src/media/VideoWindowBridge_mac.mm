@@ -27,6 +27,10 @@
     BOOL localVisible;
     CGFloat remoteCornerRadius;
     CGFloat localCornerRadius;
+    // 视频真实宽高比（宽/高），0 表示未知（退化为铺满容器）。
+    // PJSIP Metal 渲染器把画面拉伸铺满整个 MTKView，需由这里按比例 aspect-fit，否则画面变形
+    CGFloat remoteAspect;
+    CGFloat localAspect;
     CGFloat remoteX;
     CGFloat remoteY;
     CGFloat remoteW;
@@ -127,14 +131,40 @@ NSView* ensureLocalContainer(V9VideoWindowState* s)
     return c;
 }
 
-void syncContainerSubviews(NSView* container)
+// 在容器内按 aspect 居中等比缩放（letterbox，余量由黑色容器背景填充）；
+// mirror 为真时水平镜像（本地自拍预览）
+void syncContainerSubviews(NSView* container, CGFloat aspect, BOOL mirror)
 {
     if (!container) {
         return;
     }
+    const NSRect b = container.bounds;
+    NSRect fit = b;
+    if (aspect > 0 && b.size.width > 0 && b.size.height > 0) {
+        if (b.size.width / b.size.height > aspect) {
+            fit.size.width = b.size.height * aspect;
+        } else {
+            fit.size.height = b.size.width / aspect;
+        }
+        fit.origin.x = b.origin.x + (b.size.width - fit.size.width) / 2;
+        fit.origin.y = b.origin.y + (b.size.height - fit.size.height) / 2;
+    }
     for (NSView* sub in container.subviews) {
-        sub.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        sub.frame = container.bounds;
+        sub.autoresizingMask = NSViewNotSizable;
+        sub.frame = fit;
+        sub.wantsLayer = YES;
+        CALayer* layer = sub.layer;
+        if (layer) {
+            // AppKit 管理的 layer 锚点可能是 (0,0) 或 (0.5,0.5)，镜像需绕中心翻转
+            const CGFloat w = fit.size.width;
+            const BOOL centered = layer.anchorPoint.x > 0.25;
+            if (mirror) {
+                layer.affineTransform = centered ? CGAffineTransformMakeScale(-1, 1)
+                                                 : CGAffineTransformMake(-1, 0, 0, 1, w, 0);
+            } else {
+                layer.affineTransform = CGAffineTransformIdentity;
+            }
+        }
     }
 }
 
@@ -159,7 +189,7 @@ void applyFrame(V9VideoWindowState* s, BOOL local)
     [c setFrame:NSMakeRect(x, originY, w, h)];
     c.hidden = !visible;
     if (visible) {
-        syncContainerSubviews(c);
+        syncContainerSubviews(c, local ? s->localAspect : s->remoteAspect, local);
     }
 }
 
@@ -334,8 +364,6 @@ bool VideoWindowBridge::attachRemoteWindow(quintptr hwnd)
             [s->remoteSourceWindow orderOut:nil];
         }
         [renderView removeFromSuperview];
-        renderView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        renderView.frame = container.bounds;
         renderView.hidden = NO;
         [container addSubview:renderView];
         s->remoteRenderView = renderView;
@@ -429,8 +457,6 @@ bool VideoWindowBridge::attachLocalWindow(quintptr hwnd)
             [s->localSourceWindow orderOut:nil];
         }
         [renderView removeFromSuperview];
-        renderView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        renderView.frame = container.bounds;
         renderView.hidden = NO;
         [container addSubview:renderView];
         s->localRenderView = renderView;
@@ -540,6 +566,24 @@ void VideoWindowBridge::setLocalVisible(bool visible)
         if (s->rootView) {
             ensureLocalContainer(s);
         }
+        applyFrame(s, YES);
+    });
+}
+
+void VideoWindowBridge::setRemoteVideoSize(int width, int height)
+{
+    V9VideoWindowState* s = (__bridge V9VideoWindowState*)m_impl->state;
+    v9RunOnMain(^{
+        s->remoteAspect = (width > 0 && height > 0) ? (CGFloat)width / height : 0;
+        applyFrame(s, NO);
+    });
+}
+
+void VideoWindowBridge::setLocalVideoSize(int width, int height)
+{
+    V9VideoWindowState* s = (__bridge V9VideoWindowState*)m_impl->state;
+    v9RunOnMain(^{
+        s->localAspect = (width > 0 && height > 0) ? (CGFloat)width / height : 0;
         applyFrame(s, YES);
     });
 }

@@ -19,6 +19,7 @@
 #include <QByteArray>
 #include <QRandomGenerator>
 
+#include <algorithm>
 #include <cctype>
 
 // 版本号单一数据源：由 CMake 的 project(VERSION) 经 VOICE9_VERSION 宏传入；
@@ -323,6 +324,59 @@ void SipEndpoint::shutdown()
     }
 }
 
+void SipEndpoint::applyVideoCodecQuality(const std::string& codecId)
+{
+    // VideoToolbox 默认 720x480@15fps/384kbps，画质偏低。这里提到 720p30，
+    // 码率随用户配置的上传带宽（kbps）封顶；对端按 SDP 协商后可能下调
+    try {
+        pjsua2::VidCodecParam param = m_endpoint->getVideoCodecParam(codecId);
+
+        param.encFmt.width = kVideoWidth;
+        param.encFmt.height = kVideoHeight;
+        param.encFmt.fpsNum = kVideoFps;
+        param.encFmt.fpsDenum = 1;
+
+        unsigned avgBps = kVideoAvgBps;
+        unsigned maxBps = kVideoMaxBps;
+        const int uploadKbps = AppConfig::instance().uploadBandwidth();
+        if (uploadKbps > 0) {
+            const unsigned cap = static_cast<unsigned>(uploadKbps) * 1000;
+            maxBps = std::min(maxBps, cap);
+            avgBps = std::min(avgBps, maxBps * 2 / 3);
+        }
+        param.encFmt.avgBps = avgBps;
+        param.encFmt.maxBps = maxBps;
+
+        // 解码侧同样声明 720p，且 profile-level-id 提到 Level 3.1（720p30 所需）；
+        // 默认 42e01e（Level 3.0）只够 480p，对端会据此限制我们的发送分辨率
+        param.decFmt.width = kVideoWidth;
+        param.decFmt.height = kVideoHeight;
+        param.decFmt.fpsNum = kVideoFps;
+        param.decFmt.fpsDenum = 1;
+        bool levelSet = false;
+        for (auto& f : param.decFmtp) {
+            if (f.name == "profile-level-id") {
+                f.val = "42e01f";
+                levelSet = true;
+            }
+        }
+        if (!levelSet) {
+            pjsua2::CodecFmtp fmtp;
+            fmtp.name = "profile-level-id";
+            fmtp.val = "42e01f";
+            param.decFmtp.push_back(fmtp);
+        }
+
+        m_endpoint->setVideoCodecParam(codecId, param);
+        LOG_INFO(QString("Video codec %1 quality: %2x%3@%4fps avg=%5kbps max=%6kbps")
+                     .arg(QString::fromStdString(codecId))
+                     .arg(kVideoWidth).arg(kVideoHeight).arg(kVideoFps)
+                     .arg(avgBps / 1000).arg(maxBps / 1000));
+    } catch (const pjsua2::Error& err) {
+        LOG_WARNING("Failed to apply video codec quality: " + QString::fromStdString(err.reason));
+    }
+}
+
 void SipEndpoint::configureCodecs(bool enableG729, bool enableH264)
 {
     if (!m_initialized) {
@@ -388,6 +442,7 @@ void SipEndpoint::configureCodecs(bool enableG729, bool enableH264)
                 if (upper.find("H264") != std::string::npos) {
                     m_endpoint->videoCodecSetPriority(id, 255);
                     LOG_INFO("Enabled video codec: " + QString::fromStdString(id));
+                    applyVideoCodecQuality(id);
                 }
             }
         }

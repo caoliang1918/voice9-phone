@@ -83,6 +83,13 @@ public:
     Q_INVOKABLE void setLocalVisible(bool visible);
     Q_INVOKABLE void setLocalCornerRadius(int radius);
 
+    /**
+     * @brief 设置视频真实分辨率，用于 aspect-fit（PJSIP Metal 渲染器会把画面拉伸铺满视图，
+     *        需由本桥按比例居中缩放）。传入 <=0 表示未知，退化为铺满容器
+     */
+    Q_INVOKABLE void setRemoteVideoSize(int width, int height);
+    Q_INVOKABLE void setLocalVideoSize(int width, int height);
+
 private:
     class Impl;
     std::unique_ptr<Impl> m_impl;

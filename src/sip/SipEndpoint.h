@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <QObject>
 #include <QString>
 #include <QTimer>
@@ -88,6 +89,15 @@ signals:
     void notifyReceived(const QString& event);
 
 private:
+    // 视频编码目标：720p30，约 1.5Mbps（峰值 2.5Mbps）
+    static constexpr unsigned kVideoWidth = 1280;
+    static constexpr unsigned kVideoHeight = 720;
+    static constexpr int kVideoFps = 30;
+    static constexpr unsigned kVideoAvgBps = 1500000;
+    static constexpr unsigned kVideoMaxBps = 2500000;
+
+    void applyVideoCodecQuality(const std::string& codecId);
+
     std::unique_ptr<pjsua2::Endpoint> m_endpoint;
     QTimer* m_pollTimer = nullptr;
     bool m_initialized = false;

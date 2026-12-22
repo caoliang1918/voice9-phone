@@ -229,6 +229,7 @@ private:
 
     // 视频通话：媒体状态刷新、本地预览与远端画面嵌入
     void refreshVideoMedia();
+    void updateRemoteVideoSize();
     void startLocalPreview(int devId);
     void stopLocalPreview();
     void scheduleVideoRefresh();

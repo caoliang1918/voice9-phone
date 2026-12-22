@@ -671,6 +671,15 @@ void SipCall::tickDuration(int elapsedMs)
 
     // 视频画面嵌入/发送重试：媒体刚就绪时远端窗口可能尚未创建完成，
     // 由轮询链每 100ms 重试一次（mainThreadOnly 模式下独立 QTimer 不可靠）
+    // 远端真实分辨率要等首帧解码后才确定（且可能随对端码流变化），低频轮询并更新 aspect-fit
+    if (m_remoteVideoAttached) {
+        m_remoteSizePollMs += elapsedMs;
+        if (m_remoteSizePollMs >= 500) {
+            m_remoteSizePollMs = 0;
+            updateRemoteVideoSize();
+        }
+    }
+
     if (m_videoRetryPending) {
         m_videoRetryAccumMs += elapsedMs;
         if (m_videoRetryAccumMs >= 100) {
@@ -913,6 +922,36 @@ void SipCall::refreshVideoMedia()
     }
 }
 
+void SipCall::updateRemoteVideoSize()
+{
+    if (m_videoMediaIndex < 0 || !SipEndpoint::instance().isInitialized()) {
+        return;
+    }
+    pjsua_call_info ci;
+    if (pjsua_call_get_info(getId(), &ci) != PJ_SUCCESS
+        || static_cast<unsigned>(m_videoMediaIndex) >= ci.media_cnt) {
+        return;
+    }
+    const pjsua_call_media_info& mi = ci.media[m_videoMediaIndex];
+    if (mi.type != PJMEDIA_TYPE_VIDEO || mi.stream.vid.dec_slot == PJSUA_INVALID_ID) {
+        return;
+    }
+    pjsua_vid_conf_port_info pi;
+    if (pjsua_vid_conf_get_port_info(mi.stream.vid.dec_slot, &pi) != PJ_SUCCESS
+        || pi.format.type != PJMEDIA_TYPE_VIDEO) {
+        return;
+    }
+    const int w = static_cast<int>(pi.format.det.vid.size.w);
+    const int h = static_cast<int>(pi.format.det.vid.size.h);
+    if (w <= 0 || h <= 0 || (w == m_remoteVideoW && h == m_remoteVideoH)) {
+        return;
+    }
+    m_remoteVideoW = w;
+    m_remoteVideoH = h;
+    LOG_INFO("Remote video decoded size: " + QString::number(w) + "x" + QString::number(h));
+    VideoWindowBridge::instance().setRemoteVideoSize(w, h);
+}
+
 void SipCall::startLocalPreview(int devId)
 {
     if (m_localPreviewStarted || !SipEndpoint::instance().isInitialized()) {
@@ -944,6 +983,8 @@ void SipCall::startLocalPreview(int devId)
     prm.show = PJ_TRUE;
     prm.wnd_flags = 0;
     prm.rend_id = PJMEDIA_VID_DEFAULT_RENDER_DEV;
+    // 采集分辨率与编码目标一致（720p30），否则摄像头走默认 320x240 再被放大编码
+    pjmedia_format_init_video(&prm.format, PJMEDIA_FORMAT_I420, 1280, 720, 30, 1);
 
     pj_status_t status = pjsua_vid_preview_start(devIndex, &prm);
     if (status != PJ_SUCCESS) {
@@ -959,6 +1000,12 @@ void SipCall::startLocalPreview(int devId)
         ? pjsua_vid_win_get_info(winId, &wi) : PJ_EINVALIDOP;
     const quintptr hwnd = (infoStatus == PJ_SUCCESS)
         ? reinterpret_cast<quintptr>(wi.hwnd.info.window) : 0;
+    if (infoStatus == PJ_SUCCESS) {
+        VideoWindowBridge::instance().setLocalVideoSize(
+            static_cast<int>(wi.size.w), static_cast<int>(wi.size.h));
+        LOG_INFO("Local preview video size: " + QString::number(wi.size.w) + "x"
+                 + QString::number(wi.size.h));
+    }
     const bool embedded = hwnd != 0
         && VideoWindowBridge::instance().attachLocalWindow(hwnd);
     if (!embedded) {
@@ -1018,6 +1065,9 @@ void SipCall::cleanupVideo()
     m_videoActive = false;
     m_videoMediaIndex = -1;
     m_videoTransmitting = false;
+    m_remoteVideoW = 0;
+    m_remoteVideoH = 0;
+    m_remoteSizePollMs = 0;
 
     if (hadLocal || hadRemote || hadActive) {
         LOG_INFO("Video resources cleaned up for call " + m_remoteNumber);
