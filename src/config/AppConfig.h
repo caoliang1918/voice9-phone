@@ -146,6 +146,9 @@ public:
     // 视频
     int videoCaptureDevice() const { return m_videoCaptureDevice; }
     void setVideoCaptureDevice(int device);
+    // 摄像头按设备名持久化（序号会随 iPhone 连续互通相机等设备增减而错位）
+    QString videoCaptureDeviceName() const { return m_videoCaptureDeviceName; }
+    void setVideoCaptureDeviceName(const QString& name);
 
     // 编解码器
     bool enableG729() const { return m_enableG729; }
@@ -262,6 +265,7 @@ private:
 
     // 视频
     int m_videoCaptureDevice = 0;
+    QString m_videoCaptureDeviceName;
 
     // 编解码器
     bool m_enableG729 = true;

@@ -147,6 +147,14 @@ void AppConfig::setRingToneFile(const QString& file)
 
 // ─── 视频 ────────────────────────────────────────────────────────────────────
 
+void AppConfig::setVideoCaptureDeviceName(const QString& name)
+{
+    if (m_videoCaptureDeviceName != name) {
+        m_videoCaptureDeviceName = name;
+        saveIfNotBatching();
+    }
+}
+
 void AppConfig::setVideoCaptureDevice(int device)
 {
     if (m_videoCaptureDevice != device) {
@@ -364,6 +372,7 @@ void AppConfig::save()
     obj["audioPlaybackDevice"] = m_audioPlaybackDevice;
     obj["ringToneFile"]        = m_ringToneFile;
     obj["videoCaptureDevice"]  = m_videoCaptureDevice;
+    obj["videoCaptureDeviceName"] = m_videoCaptureDeviceName;
 
     obj["enableG729"] = m_enableG729;
     obj["enableH264"] = m_enableH264;
@@ -498,6 +507,7 @@ void AppConfig::load()
     }
 
     m_videoCaptureDevice  = obj["videoCaptureDevice"].toInt(0);
+    m_videoCaptureDeviceName = obj["videoCaptureDeviceName"].toString();
 
     m_enableG729 = obj["enableG729"].toBool(true);
     m_enableH264 = obj["enableH264"].toBool(true);

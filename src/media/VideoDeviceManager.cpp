@@ -44,8 +44,18 @@ void VideoDeviceManager::refreshDevices()
             }
         }
 
-        // 恢复持久化的摄像头选择（越界时回退到第一路）
-        int saved = AppConfig::instance().videoCaptureDevice();
+        // 恢复持久化的摄像头选择：优先按设备名（序号会随 iPhone 连续互通相机等
+        // 设备增减错位），旧配置只有序号时按序号，都失效则回退第一路
+        int saved = -1;
+        const QString savedName = AppConfig::instance().videoCaptureDeviceName();
+        if (!savedName.isEmpty()) {
+            saved = m_cameraDevices.indexOf(savedName);
+            if (saved < 0) {
+                LOG_WARNING("Saved camera not found, falling back to default: " + savedName);
+            }
+        } else {
+            saved = AppConfig::instance().videoCaptureDevice();
+        }
         if (saved < 0 || saved >= m_cameraDevices.size()) {
             saved = 0;
         }
@@ -82,6 +92,7 @@ void VideoDeviceManager::setCameraDevice(int index)
     const bool sameIndex = (index == m_currentCameraDevice);
     m_currentCameraDevice = index;
     AppConfig::instance().setVideoCaptureDevice(index);
+    AppConfig::instance().setVideoCaptureDeviceName(m_cameraDevices.at(index));
     if (!sameIndex) {
         emit currentDeviceChanged();
     }

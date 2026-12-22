@@ -754,7 +754,8 @@ void CallManager::onCallEnded(int callId, const QString& number, int duration)
     }
 
     // 外呼未接通即断开 → 通知 UI 显示失败原因（协商呼叫失败已由上方统一报转接取消）
-    if (!wasConsultCall && endedCall &&
+    // 本机主动取消的不算失败（603 不能当成“号码不存在”提示给用户）
+    if (!wasConsultCall && endedCall && !endedCall->isLocalHangup() &&
         endedCall->direction() == SipCall::CallDirection::Outgoing &&
         duration == 0) {
         int code = endedCall->disconnectCode();

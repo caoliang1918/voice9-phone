@@ -141,6 +141,7 @@ public:
     // 断开原因（SIP 状态码 + 原因文本）
     int disconnectCode() const { return m_disconnectCode; }
     QString disconnectReason() const { return m_disconnectReason; }
+    bool isLocalHangup() const { return m_localHangup; }
 
     // 最近一次 makeCall 失败是否为声卡（麦克风/扬声器）故障，供 UI 给出准确提示
     bool lastErrorIsAudioDevice() const { return m_lastErrorIsAudioDevice; }
@@ -263,7 +264,11 @@ private:
     bool m_videoRetryPending = false;
     int  m_videoRetryAccumMs = 0;
     int  m_videoRetryCount = 0;
+    int  m_remoteVideoW = 0;             // 远端解码后的真实分辨率（0 表示尚未收到首帧）
+    int  m_remoteVideoH = 0;
+    int  m_remoteSizePollMs = 0;
 
+    bool m_localHangup = false;          // 本机主动挂断（用于区分对端拒接的 603）
     int m_disconnectCode = 0;
     QString m_disconnectReason;
 

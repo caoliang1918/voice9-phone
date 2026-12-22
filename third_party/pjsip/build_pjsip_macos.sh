@@ -42,7 +42,14 @@ if [ -d "${PATCH_DIR}" ]; then
     for p in "${PATCH_DIR}"/*.patch; do
         [ -f "$p" ] || continue
         echo "应用补丁: $(basename "$p")"
-        patch -p1 --forward --batch < "$p" || true
+        if patch -p1 --dry-run --reverse --batch --silent < "$p" > /dev/null 2>&1; then
+            # 反向可打上说明补丁已在源码树里（重复运行脚本），跳过
+            echo "  已应用，跳过"
+        elif ! patch -p1 --forward --batch < "$p"; then
+            # 不能吞掉：补丁失败会编出带 Metal 死锁的 PJSIP，运行时才暴露
+            echo "错误: 补丁 $(basename "$p") 应用失败（PJSIP 版本变更或源码已被改动？）"
+            exit 1
+        fi
     done
 fi
 

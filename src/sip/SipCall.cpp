@@ -214,6 +214,7 @@ void SipCall::hangupCall()
         pjsua2::CallOpParam prm;
         prm.statusCode = PJSIP_SC_DECLINE;
 
+        m_localHangup = true;
         this->hangup(prm);
         setCallState(CallState::Disconnecting);
 
@@ -526,6 +527,11 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
         // 记录断开原因（SIP 状态码 + 原因文本）
         m_disconnectCode = ci.lastStatusCode;
         m_disconnectReason = QString::fromStdString(ci.lastReason);
+        if (m_localHangup) {
+            // hangup() 以 603 Decline 发出，pjsua 会把它记成断开原因；本机主动挂断
+            // 并不是对端拒接，改写原因避免排查和 UI 误导（状态码保持不变）
+            m_disconnectReason = QStringLiteral("Local hangup");
+        }
         LOG_INFO("Call disconnected: code=" + QString::number(m_disconnectCode) +
                  " reason=" + m_disconnectReason);
         setCallState(CallState::Disconnected);
