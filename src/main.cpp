@@ -64,7 +64,7 @@ int main(int argc, char *argv[])
 
         // 视频通话画面嵌入宿主：把 QQuickWindow 的 NSView 交给 VideoWindowBridge
         VideoWindowBridge::instance().setRootView(
-            reinterpret_cast<quintptr>(mainWindow->winId()));
+            static_cast<quintptr>(mainWindow->winId()));
 
         // macOS: 点击 Dock 图标时应用变为 Active，重新显示隐藏的窗口
         QObject::connect(&app, &QGuiApplication::applicationStateChanged,
