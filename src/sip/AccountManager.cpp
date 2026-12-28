@@ -70,7 +70,9 @@ QHash<int, QByteArray> AccountManager::roleNames() const
     roles[IsDefaultRole]    = "isDefault";
     roles[SipUriRole]       = "sipUri";
     roles[RegPeriodRole]    = "regPeriod";
-    roles[EnabledRole]      = "enabled";
+    // 角色名用 regEnabled 而非 enabled：后者会与 QML Item 自带的 enabled 属性冲突，
+    // 导致 delegate 里读到的一直是 Item.enabled（恒为 true）而非账号注册启用标志
+    roles[EnabledRole]      = "regEnabled";
     return roles;
 }
 

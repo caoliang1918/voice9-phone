@@ -671,22 +671,27 @@ Item {
                                         }
                                     }
 
-                                    // 注册开关
+                                    // 注册开关：反映用户意图（regEnabled），只有手动点击才切换开/关。
+                                    // 断网 / 服务端停止导致的注册失败保持开关为“开”，由 PJSIP 按
+                                    // retryIntervalSec 定时自动重试注册，避免与手动关闭混淆。
+                                    // checkable=false 使点击不自动翻转 checked，保持与 regEnabled 的绑定；
+                                    // 点击时按当前意图显式发起动作，意图变化再经绑定回显到开关。
                                     StyledSwitch {
-                                        onColor: Theme.success
-                                        // 只读映射 regState：checkable=false 使点击不自动翻转 checked，
-                                        // 避免破坏与 regState 的绑定（否则 Failed 态点击后开关与真实状态脱节、
-                                        // 且 onClicked 读到的 checked 时序不确定导致注册/注销动作错乱或无响应）。
-                                        // 点击时按当前真实状态显式发起动作，状态变化再经绑定回显到开关。
+                                        // 开关颜色区分注册结果：已注册=绿、注册中=橙、
+                                        // 开启但未注册成功（失败/未注册）=置灰；关闭态由 indicator 走灰色
+                                        onColor: {
+                                            if (regState === regStateRegistered) return Theme.success
+                                            if (regState === regStateRegistering) return Theme.warning
+                                            return Theme.textMuted
+                                        }
                                         checkable: false
-                                        checked: regState === regStateRegistered
-                                                 || regState === regStateRegistering
+                                        checked: regEnabled
                                         onClicked: {
-                                            if (checked) {
-                                                // 已注册/注册中 → 注销
+                                            if (regEnabled) {
+                                                // 手动关闭：真正切换到关闭并持久化，重启后不自动注册
                                                 accountManager.unregisterAccount(accountId)
                                             } else {
-                                                // 未注册/失败 → 重新注册
+                                                // 手动开启：重新发起注册
                                                 accountManager.reRegister(accountId)
                                             }
                                         }

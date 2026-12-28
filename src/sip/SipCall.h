@@ -138,6 +138,18 @@ public:
     // 本地预览是否已启动并嵌入 UI 容器
     bool hasLocalVideo() const { return m_localPreviewStarted; }
 
+    // ─── 远端视频协商请求（隐私确认）────────────────────────────────────────
+
+    // 是否有待用户确认的远端视频协商请求（服务器端 re-INVITE 请求升级视频）
+    bool hasPendingVideoRequest() const { return m_videoRenegPending; }
+
+    /**
+     * @brief 用户确认/拒绝远端的视频协商请求（Linphone 风格隐私确认）
+     * @param allow true=允许视频（先音频应答保证通话不断，再发视频升级 re-INVITE）
+     *              false=拒绝视频，仅音频应答
+     */
+    void answerPendingVideoRequest(bool allow);
+
     // 断开原因（SIP 状态码 + 原因文本）
     int disconnectCode() const { return m_disconnectCode; }
     QString disconnectReason() const { return m_disconnectReason; }
@@ -198,6 +210,9 @@ public:
 
     void onCallState(pjsua2::OnCallStateParam& prm) override;
     void onCallMediaState(pjsua2::OnCallMediaStateParam& prm) override;
+    void onCallRxOffer(pjsua2::OnCallRxOfferParam& prm) override;
+    void onCallRxReinvite(pjsua2::OnCallRxReinviteParam& prm) override;
+    void onCallSdpCreated(pjsua2::OnCallSdpCreatedParam& prm) override;
     void onCallTransferRequest(pjsua2::OnCallTransferRequestParam& prm) override;
     void onCallTransferStatus(pjsua2::OnCallTransferStatusParam& prm) override;
 
@@ -212,6 +227,8 @@ signals:
     void mediaStateChanged();
     void durationUpdated();
     void videoStateChanged();
+    // 远端视频协商请求状态变化（弹窗显示/关闭）
+    void videoRequestChanged();
     // REFER 转接受理状态（SIP 状态码，2xx 表示服务端已受理）
     void transferStatusReceived(int statusCode);
 
@@ -234,6 +251,8 @@ private:
     void stopLocalPreview();
     void scheduleVideoRefresh();
     void scheduleVideoRetry();
+    // 用户允许视频后，等上一轮 re-INVITE 的 ACK 到达再发起带视频的 re-INVITE
+    void sendVideoUpgradeReinvite();
 
     // 通话录音（双声道：左=本机麦克风，右=对方语音）
     void startRecording(pjsua2::AudioMedia& callAudio, pjsua2::AudioMedia& micAudio);
@@ -260,6 +279,19 @@ private:
     int  m_localPreviewDevId = -1;       // 预览使用的采集设备 ID（PJMEDIA_VID_INVALID_DEV）
     int  m_remoteVideoWinId = -1;        // 远端视频窗口 ID（PJSUA_INVALID_ID）
     int  m_localVideoWinId = -1;         // 本地预览窗口 ID（PJSUA_INVALID_ID）
+
+    // ─── 远端视频协商请求（隐私确认）───────────────────────────────────────────
+    // 收到带视频的 re-INVITE 时挂起事务（isAsync），先让用户确认是否允许视频。
+    // 挂起期间 pjsua 已生成仅音频 answer SDP（onCallSdpCreated 中捕获），
+    // 用户确认/拒绝/超时后用该 SDP 应答 200 OK
+    bool m_videoRenegPending = false;
+    std::string m_videoRenegAnswerSdp;
+    int m_videoRenegAccumMs = 0;
+    int m_videoRenegCountdown = 0;
+    // 用户允许后待发起的视频升级 re-INVITE（需等 ACK 清空 invite_tsx，tick 中重试）
+    bool m_videoUpgradePending = false;
+    int m_videoUpgradeAccumMs = 0;
+    int m_videoUpgradeRetryCount = 0;
 
     // 远端画面/发送状态重试：由 tickDuration 累加驱动（mainThreadOnly 模式下不能用独立 QTimer）
     bool m_videoRetryPending = false;

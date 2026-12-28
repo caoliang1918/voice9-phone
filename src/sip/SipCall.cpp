@@ -54,6 +54,26 @@ static bool isAudioDeviceError(pj_status_t status)
     return status >= PJMEDIA_AUDIODEV_ERRNO_START && status <= PJMEDIA_AUDIODEV_ERRNO_END;
 }
 
+// 远端 SDP 是否包含端口非 0 的 m=video 行（端口 0 表示对端关闭该视频流）
+static bool remoteSdpHasActiveVideo(const std::string& sdp)
+{
+    const size_t pos = sdp.find("\nm=video ");
+    const size_t lineStart = (pos != std::string::npos)
+        ? pos + 1
+        : (sdp.compare(0, 8, "m=video ") == 0 ? 0 : std::string::npos);
+    if (lineStart == std::string::npos) {
+        return false;
+    }
+    const size_t portStart = lineStart + 8;
+    const size_t portEnd = sdp.find_first_of(" \r\n", portStart);
+    return portEnd != std::string::npos && portEnd > portStart
+           && sdp.compare(portStart, portEnd - portStart, "0") != 0;
+}
+
+// 远端视频协商请求的确认超时（秒）：需小于 SIP 事务 32s 超时，
+// 超时按拒绝视频处理（仅音频应答），保证音频通话不中断
+static constexpr int kVideoRequestTimeoutSec = 20;
+
 SipCall::SipCall(pjsua2::Account& acc, int callId)
     : QObject()
     , pjsua2::Call(acc, callId)
@@ -513,7 +533,10 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
         if (m_callState != CallState::OnHold) {
             setCallState(CallState::Connected);
         }
-        startDurationTimer();
+        // 已在计时的通话（如视频升级 re-INVITE 完成）不重置通话时长
+        if (!m_countDuration) {
+            startDurationTimer();
+        }
         cancelAutoAnswer();
         // hold/unhold 的 re-INVITE 完成后也在此重新同步视频状态
         scheduleVideoRefresh();
@@ -524,6 +547,13 @@ void SipCall::onCallState(pjsua2::OnCallStateParam& prm)
         cancelAutoAnswer();
         stopRecording();
         cleanupVideo();
+        // 清理未完成的视频协商请求（挂起的 re-INVITE 随通话结束失效）
+        m_videoUpgradePending = false;
+        if (m_videoRenegPending) {
+            m_videoRenegPending = false;
+            m_videoRenegAnswerSdp.clear();
+            emit videoRequestChanged();
+        }
         // 记录断开原因（SIP 状态码 + 原因文本）
         m_disconnectCode = ci.lastStatusCode;
         m_disconnectReason = QString::fromStdString(ci.lastReason);
@@ -607,6 +637,67 @@ void SipCall::onCallMediaState(pjsua2::OnCallMediaStateParam& prm)
     emit mediaStateChanged();
 }
 
+void SipCall::onCallRxOffer(pjsua2::OnCallRxOfferParam& prm)
+{
+    // 非 re-INVITE 的远端 offer（如 UPDATE）无法异步挂起，只能在同步回调里处理：
+    // 音频通话收到带视频的 offer 时保持仅音频（视频端口置 0），不静默开启视频。
+    // re-INVITE 的视频升级走 onCallRxReinvite 的用户确认流程
+    if (m_videoCall || prm.opt.videoCount == 0
+        || !remoteSdpHasActiveVideo(prm.offer.wholeSdp)) {
+        return;
+    }
+    prm.opt.videoCount = 0;
+    prm.opt.reqKeyframeMethod = 0;
+    LOG_INFO("Remote offer requests video, keeping audio-only: " + m_remoteNumber);
+}
+
+void SipCall::onCallRxReinvite(pjsua2::OnCallRxReinviteParam& prm)
+{
+    // 远端 re-INVITE 携带新 SDP（如 FreeSWITCH uuid_media_reneg =PCMA,H264
+    // 把进行中的音频通话升级为视频通话）。按 Linphone 做法：视频涉及隐私，
+    // 不能静默接受，先挂起 re-INVITE（isAsync）弹窗让用户确认，
+    // 拒绝/超时则仅音频应答（视频端口置 0），允许则先音频应答再主动发视频升级 re-INVITE
+    if (m_videoCall || m_videoRenegPending
+        || !remoteSdpHasActiveVideo(prm.offer.wholeSdp)) {
+        // 已是视频通话 / 已有待确认请求 / 远端未请求视频：走默认协商
+        // （音频通话依赖 call->opt.vid_cnt=0 自动拒绝视频流）
+        return;
+    }
+
+    // 无论是否弹窗确认，本次应答都按仅音频处理（pjsua 按 vid_cnt=0 生成
+    // 视频端口置 0 的 answer，不会打开摄像头/发送视频）
+    prm.opt.videoCount = 0;
+    prm.opt.reqKeyframeMethod = 0;
+
+    if (!AppConfig::instance().enableH264()
+        || !CallManager::instance().isActiveCall(this)) {
+        // H264 关闭，或非当前活跃通话（如转接协商腿）：直接仅音频应答
+        LOG_INFO("Remote re-INVITE requests video, declined audio-only: " + m_remoteNumber);
+        return;
+    }
+
+    // 挂起 re-INVITE：pjsua 自动回 100 Trying 并生成仅音频 answer SDP
+    //（在 onCallSdpCreated 中捕获），待用户确认后由 answerPendingVideoRequest 应答
+    prm.isAsync = true;
+    m_videoRenegPending = true;
+    m_videoRenegAnswerSdp.clear();
+    m_videoRenegAccumMs = 0;
+    m_videoRenegCountdown = kVideoRequestTimeoutSec;
+    LOG_INFO("Remote re-INVITE requests video, waiting for user confirmation: " + m_remoteNumber);
+    emit videoRequestChanged();
+}
+
+void SipCall::onCallSdpCreated(pjsua2::OnCallSdpCreatedParam& prm)
+{
+    // 挂起 re-INVITE 期间 pjsua 会按仅音频设置生成 answer SDP；
+    // 手动应答（Call::answer 带 sdp）时必须回传这份 SDP（remSdp 非空表示本地是应答方）
+    if (m_videoRenegPending && !prm.remSdp.wholeSdp.empty()) {
+        m_videoRenegAnswerSdp = prm.sdp.wholeSdp;
+        LOG_INFO("Captured audio-only answer SDP for pending re-INVITE, bytes="
+                 + QString::number(static_cast<int>(m_videoRenegAnswerSdp.size())));
+    }
+}
+
 void SipCall::onCallTransferRequest(pjsua2::OnCallTransferRequestParam& prm)
 {
     LOG_INFO("Call transfer request received");
@@ -680,6 +771,31 @@ void SipCall::tickDuration(int elapsedMs)
         }
     }
 
+    // 远端视频协商请求（隐私确认）：每秒递减弹窗倒计时，超时按拒绝视频处理
+    //（仅音频应答挂起的 re-INVITE，保证音频通话不因未响应而断开）
+    if (m_videoRenegPending) {
+        m_videoRenegAccumMs += elapsedMs;
+        if (m_videoRenegAccumMs >= 1000) {
+            const int elapsedSec = m_videoRenegAccumMs / 1000;
+            m_videoRenegAccumMs %= 1000;
+            m_videoRenegCountdown -= elapsedSec;
+            if (m_videoRenegCountdown <= 0) {
+                LOG_INFO("Video request confirmation timed out, declining video: " + m_remoteNumber);
+                answerPendingVideoRequest(false);
+            }
+        }
+    }
+
+    // 用户允许视频后发起视频升级 re-INVITE：上一轮 re-INVITE 的 ACK 到达后
+    // invite_tsx 才清空（pjsip_inv_reinvite 要求），失败时每 500ms 重试
+    if (m_videoUpgradePending) {
+        m_videoUpgradeAccumMs += elapsedMs;
+        if (m_videoUpgradeAccumMs >= 500) {
+            m_videoUpgradeAccumMs %= 500;
+            sendVideoUpgradeReinvite();
+        }
+    }
+
     if (m_videoRetryPending) {
         m_videoRetryAccumMs += elapsedMs;
         if (m_videoRetryAccumMs >= 100) {
@@ -732,6 +848,86 @@ void SipCall::cancelAutoAnswer()
 }
 
 // ─── 视频通话 ──────────────────────────────────────────────────────────────
+
+void SipCall::answerPendingVideoRequest(bool allow)
+{
+    if (!m_videoRenegPending) {
+        return;
+    }
+    m_videoRenegPending = false;
+    m_videoRenegAccumMs = 0;
+    m_videoRenegCountdown = 0;
+    const std::string answerSdp = m_videoRenegAnswerSdp;
+    m_videoRenegAnswerSdp.clear();
+
+    bool answered = false;
+    if (!answerSdp.empty()) {
+        // 回传挂起时 pjsua 生成的仅音频 answer SDP（视频端口置 0）
+        try {
+            pjsua2::CallOpParam prm;
+            prm.statusCode = PJSIP_SC_OK;
+            prm.sdp.wholeSdp = answerSdp;
+            this->answer(prm);
+            LOG_INFO(QString("Pending re-INVITE answered audio-only (%1 video request): %2")
+                     .arg(allow ? "allowing" : "declining", m_remoteNumber));
+            answered = true;
+        } catch (const pjsua2::Error& err) {
+            LOG_ERROR("Failed to answer pending re-INVITE: "
+                      + QString::fromStdString(err.reason));
+        }
+    } else {
+        // 异常兜底：未捕获到 answer SDP（如远端 re-INVITE 未带 SDP），
+        // 以 488 拒绝本次 re-INVITE，已建立的音频通话不受影响
+        LOG_WARNING("No audio-only answer SDP captured, rejecting re-INVITE: " + m_remoteNumber);
+        try {
+            pjsua2::CallOpParam prm;
+            prm.statusCode = PJSIP_SC_NOT_ACCEPTABLE_HERE;
+            this->answer(prm);
+            answered = true;
+        } catch (const pjsua2::Error& err) {
+            LOG_ERROR("Failed to reject pending re-INVITE: "
+                      + QString::fromStdString(err.reason));
+        }
+    }
+
+    if (allow && answered) {
+        // 视频升级在音频应答完成后发起：需等 ACK 清空 invite_tsx，
+        // 由 tickDuration 重试调用 sendVideoUpgradeReinvite
+        m_videoUpgradePending = true;
+        m_videoUpgradeAccumMs = 0;
+        m_videoUpgradeRetryCount = 0;
+    }
+    emit videoRequestChanged();
+}
+
+void SipCall::sendVideoUpgradeReinvite()
+{
+    try {
+        pjsua2::CallOpParam prm;
+        pjsua2::CallSetting callSetting;
+        callSetting.audioCount = 1;
+        callSetting.videoCount = 1;
+        callSetting.textCount = 0;
+        // 与视频外呼一致：主动请求关键帧（SIP INFO + RTCP PLI），加快对端首帧恢复
+        callSetting.reqKeyframeMethod = PJSUA_VID_REQ_KEYFRAME_SIP_INFO
+                                      | PJSUA_VID_REQ_KEYFRAME_RTCP_PLI;
+        prm.opt = callSetting;
+        this->reinvite(prm);
+        m_videoUpgradePending = false;
+        m_videoUpgradeRetryCount = 0;
+        LOG_INFO("Video upgrade re-INVITE sent to: " + m_remoteNumber);
+    } catch (const pjsua2::Error& err) {
+        ++m_videoUpgradeRetryCount;
+        if (m_videoUpgradeRetryCount > 10) {
+            m_videoUpgradePending = false;
+            LOG_WARNING("Video upgrade re-INVITE failed, giving up: "
+                        + QString::fromStdString(err.reason));
+        } else {
+            LOG_DEBUG("Video upgrade re-INVITE retry " + QString::number(m_videoUpgradeRetryCount)
+                      + ": " + QString::fromStdString(err.reason));
+        }
+    }
+}
 
 void SipCall::detectVideoOffer()
 {
@@ -983,8 +1179,17 @@ void SipCall::startLocalPreview(int devId)
     prm.show = PJ_TRUE;
     prm.wnd_flags = 0;
     prm.rend_id = PJMEDIA_VID_DEFAULT_RENDER_DEV;
-    // 采集分辨率与编码目标一致（720p30），否则摄像头走默认 320x240 再被放大编码
-    pjmedia_format_init_video(&prm.format, PJMEDIA_FORMAT_I420, 1280, 720, 30, 1);
+    // 采集分辨率：未指定时 PJSIP 取默认值；darwin 采集在 stride != 宽度 时 NV12→I420
+    // 转换会错位（画面重复成左右两个人），指定前需用 VideoCaptureSize 实测
+    const QByteArray capSize = qgetenv("VOICE9_VIDEO_CAP_SIZE");   // 例如 960x540，仅调试用
+    if (!capSize.isEmpty()) {
+        const QList<QByteArray> wh = capSize.split('x');
+        if (wh.size() == 2 && wh[0].toInt() > 0 && wh[1].toInt() > 0) {
+            pjmedia_format_init_video(&prm.format, PJMEDIA_FORMAT_I420,
+                                      wh[0].toUInt(), wh[1].toUInt(), 30, 1);
+            LOG_INFO("Video capture size override: " + QString::fromUtf8(capSize));
+        }
+    }
 
     pj_status_t status = pjsua_vid_preview_start(devIndex, &prm);
     if (status != PJ_SUCCESS) {

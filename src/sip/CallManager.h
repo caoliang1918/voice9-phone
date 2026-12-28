@@ -54,6 +54,8 @@ class CallManager : public QObject
     Q_PROPERTY(bool    isVideoActive    READ isVideoActive    NOTIFY callStateChanged)
     Q_PROPERTY(bool    hasRemoteVideo   READ hasRemoteVideo   NOTIFY callStateChanged)
     Q_PROPERTY(bool    hasLocalVideo    READ hasLocalVideo    NOTIFY callStateChanged)
+    // 远端（服务器端）请求升级视频，等待用户确认（Linphone 风格隐私弹窗）
+    Q_PROPERTY(bool    videoRequestPending READ videoRequestPending NOTIFY callStateChanged)
     Q_PROPERTY(bool    autoAnswering    READ autoAnswering    NOTIFY callStateChanged)
     Q_PROPERTY(int     autoAnswerCountdown READ autoAnswerCountdown NOTIFY autoAnswerCountdownChanged)
     Q_PROPERTY(QString callStateText    READ callStateText    NOTIFY callStateChanged)
@@ -85,6 +87,9 @@ public:
     Q_INVOKABLE void muteVideo(bool mute);
     Q_INVOKABLE void switchCameraDevice(int devId);
     Q_INVOKABLE void sendDtmf(const QString& digits);
+    // 确认/拒绝远端视频协商请求（Privacy 弹窗按钮）
+    Q_INVOKABLE void acceptVideoRequest();
+    Q_INVOKABLE void declineVideoRequest();
 
     /**
      * @brief 获取当前通话的音频实时统计（码率/丢包/抖动等，供 UI 面板展示）
@@ -94,6 +99,8 @@ public:
     // ─── 状态查询 ────────────────────────────────────────────────────────────
 
     bool hasActiveCall() const { return m_activeCall != nullptr; }
+    // 指定通话是否为当前活跃通话（视频协商弹窗仅对活跃通话生效）
+    bool isActiveCall(const SipCall* call) const { return m_activeCall == call; }
     bool hasIncomingCallForUsername(const QString& username) const;
     bool isIncoming() const;
     bool isRinging() const;
@@ -108,6 +115,7 @@ public:
     bool isVideoActive() const;
     bool hasRemoteVideo() const;
     bool hasLocalVideo() const;
+    bool videoRequestPending() const;
     bool autoAnswering() const;
     int autoAnswerCountdown() const { return m_autoAnswerCountdown; }
     QString callStateText() const;

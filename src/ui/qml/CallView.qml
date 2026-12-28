@@ -46,6 +46,7 @@ Rectangle {
         var allowed = callView.visible && callManager.hasActiveCall
                       && !callManager.isRinging && !callView.showKeypad
                       && !callView.showStats && !transferDialog.opened
+                      && !videoRequestDialog.opened
         var showRemote = allowed && callView.isVideoCall && callView.hasRemoteVideo
         if (showRemote) {
             var rp = videoStage.mapToItem(callView, 0, 0)
@@ -1144,6 +1145,110 @@ Rectangle {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
+            }
+        }
+    }
+
+    // ── 远端视频协商确认弹窗（隐私）────────────────────────────────────
+    // 服务器端（如 FreeSWITCH uuid_media_reneg）在通话中发来带视频的 re-INVITE 时弹出，
+    // 参考 Linphone：由用户决定是否允许开启视频；拒绝或无响应时保持仅音频
+    Dialog {
+        id: videoRequestDialog
+        title: "Video Request"
+        anchors.centerIn: parent
+        modal: true
+        // 不能点外部/按 Esc 关闭：必须明确选择允许或拒绝（两者均会应答挂起的 re-INVITE）
+        closePolicy: Popup.NoAutoClose
+        Material.background: Theme.card
+        width: 380
+        // 显式限定内容区宽度，避免内部 Layout.fillWidth 反向撑大弹窗
+        contentWidth: 380 - leftPadding - rightPadding
+        onOpenedChanged: callView.syncVideoSurfaces()
+
+        Connections {
+            target: callManager
+            function onVideoRequestPendingChanged() {
+                if (callManager.videoRequestPending) {
+                    videoRequestDialog.open()
+                } else {
+                    videoRequestDialog.close()
+                }
+            }
+        }
+
+        Component.onCompleted: {
+            if (callManager.videoRequestPending) {
+                videoRequestDialog.open()
+            }
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 12
+
+            Label {
+                Layout.fillWidth: true
+                text: "The remote side wants to turn on video for this call."
+                color: Theme.textPrimary
+                font.pixelSize: 14
+                wrapMode: Text.WordWrap
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: "Video uses your camera and involves privacy. You can allow video, or keep this call audio-only. If you do not respond, video will be declined automatically."
+                color: Theme.textSecondary
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: 16
+
+                // 拒绝视频：仅音频应答，通话继续
+                Rectangle {
+                    width: 120
+                    height: 40
+                    radius: 20
+                    color: declineVideoArea.pressed ? Theme.dangerPressed : Theme.danger
+
+                    Label {
+                        anchors.centerIn: parent
+                        text: "Audio Only"
+                        color: "#FFFFFF"
+                        font.pixelSize: 14
+                    }
+
+                    MouseArea {
+                        id: declineVideoArea
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: callManager.declineVideoRequest()
+                    }
+                }
+
+                // 允许视频：先音频应答保证不断线，再发起视频升级 re-INVITE
+                Rectangle {
+                    width: 120
+                    height: 40
+                    radius: 20
+                    color: allowVideoArea.pressed ? Theme.successPressed : Theme.success
+
+                    Label {
+                        anchors.centerIn: parent
+                        text: "Allow Video"
+                        color: "#FFFFFF"
+                        font.pixelSize: 14
+                    }
+
+                    MouseArea {
+                        id: allowVideoArea
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: callManager.acceptVideoRequest()
+                    }
+                }
             }
         }
     }

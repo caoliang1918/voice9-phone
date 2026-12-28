@@ -122,6 +122,9 @@ void CallManager::makeCall(const QString& number, bool videoEnabled,
     QObject::connect(call, &SipCall::videoStateChanged, [this]() {
         emit callStateChanged();
     });
+    QObject::connect(call, &SipCall::videoRequestChanged, [this]() {
+        emit callStateChanged();
+    });
 
     setActiveCall(call);
 
@@ -247,6 +250,9 @@ void CallManager::transferCall(const QString& target)
         emit callDurationChanged();
     });
     QObject::connect(call, &SipCall::videoStateChanged, [this]() {
+        emit callStateChanged();
+    });
+    QObject::connect(call, &SipCall::videoRequestChanged, [this]() {
         emit callStateChanged();
     });
 
@@ -417,6 +423,28 @@ void CallManager::sendDtmf(const QString& digits)
     m_activeCall->sendDtmf(digits);
 }
 
+void CallManager::acceptVideoRequest()
+{
+    if (!m_activeCall) {
+        LOG_WARNING("No active call for acceptVideoRequest");
+        return;
+    }
+    LOG_INFO("User allowed video for remote media renegotiation: " + m_activeCall->remoteNumber());
+    m_activeCall->answerPendingVideoRequest(true);
+    emit callStateChanged();
+}
+
+void CallManager::declineVideoRequest()
+{
+    if (!m_activeCall) {
+        LOG_WARNING("No active call for declineVideoRequest");
+        return;
+    }
+    LOG_INFO("User declined video for remote media renegotiation: " + m_activeCall->remoteNumber());
+    m_activeCall->answerPendingVideoRequest(false);
+    emit callStateChanged();
+}
+
 QVariantMap CallManager::audioStats()
 {
     if (!m_activeCall) {
@@ -506,6 +534,11 @@ bool CallManager::hasRemoteVideo() const
 bool CallManager::hasLocalVideo() const
 {
     return m_activeCall && m_activeCall->hasLocalVideo();
+}
+
+bool CallManager::videoRequestPending() const
+{
+    return m_activeCall && m_activeCall->hasPendingVideoRequest();
 }
 
 bool CallManager::autoAnswering() const
@@ -689,6 +722,9 @@ void CallManager::handleIncomingCall(int callId, const QString& v9CallId, SipAcc
         emit callDurationChanged();
     });
     QObject::connect(call, &SipCall::videoStateChanged, [this]() {
+        emit callStateChanged();
+    });
+    QObject::connect(call, &SipCall::videoRequestChanged, [this]() {
         emit callStateChanged();
     });
 
