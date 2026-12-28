@@ -37,20 +37,39 @@ tar xzf "${PJSIP_VERSION}.tar.gz"
 cd "pjproject-${PJSIP_VERSION}"
 
 # ─── 应用本地补丁（Metal 渲染器死锁/崩溃修复） ─────────────────────────────────
+# 注意：BSD patch 的 --dry-run --reverse 对本补丁会误报“已应用”，
+# 必须用目标文件里补丁新增的特征符号来判断是否真的打上；
+# 未打补丁会导致挂断视频通话时主线程 while(is_rendering) 死循环卡死
 PATCH_DIR="${SCRIPT_DIR}/patches"
 if [ -d "${PATCH_DIR}" ]; then
     for p in "${PATCH_DIR}"/*.patch; do
         [ -f "$p" ] || continue
-        echo "应用补丁: $(basename "$p")"
-        if patch -p1 --dry-run --reverse --batch --silent < "$p" > /dev/null 2>&1; then
-            # 反向可打上说明补丁已在源码树里（重复运行脚本），跳过
-            echo "  已应用，跳过"
+        patch_name="$(basename "$p")"
+        echo "应用补丁: ${patch_name}"
+        # 按补丁名匹配对应的探针文件与特征字符串（补丁新增，未打补丁时不存在）
+        probe_file=""
+        probe_symbol=""
+        case "$patch_name" in
+            0001-metal-renderer-fix.patch)
+                probe_file="pjmedia/src/pjmedia-videodev/metal_dev.m"
+                probe_symbol="dispatch_sync_on_main_queue"
+                ;;
+        esac
+        if [ -n "$probe_file" ] && [ -n "$probe_symbol" ] \
+            && grep -q "$probe_symbol" "$probe_file" 2>/dev/null; then
+            echo "  已应用（探测到 $probe_symbol），跳过"
         elif ! patch -p1 --forward --batch < "$p"; then
             # 不能吞掉：补丁失败会编出带 Metal 死锁的 PJSIP，运行时才暴露
-            echo "错误: 补丁 $(basename "$p") 应用失败（PJSIP 版本变更或源码已被改动？）"
+            echo "错误: 补丁 ${patch_name} 应用失败（PJSIP 版本变更或源码已被改动？）"
             exit 1
         fi
     done
+
+    # 二次验证：Metal 死循环必须已被移除，否则说明补丁没落到编译源里
+    if grep -q "while (stream->is_rendering)" pjmedia/src/pjmedia-videodev/metal_dev.m 2>/dev/null; then
+        echo "错误: metal_dev.m 仍含 'while (stream->is_rendering)' 死循环，补丁未生效"
+        exit 1
+    fi
 fi
 
 # ─── 2. 配置 config_site.h ───────────────────────────────────────────────────
