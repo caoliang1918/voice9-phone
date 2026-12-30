@@ -26,7 +26,18 @@
  @end
  
  /* Video stream. */
-@@ -317,6 +329,18 @@
+@@ -93,6 +105,10 @@
+     MTLPixelFormat          format;
+ 
+     NSWindow               *window;
++
++    /* Guards renderer/is_running against concurrent put_frame vs stop/destroy
++     * (put_frame runs on media/video threads, teardown on the main thread). */
++    NSLock                 *stateLock;
+ 
+     pj_bool_t               is_running;
+     pj_bool_t               is_rendering;
+@@ -317,6 +333,18 @@
      id<MTLBuffer>               vertexBuffer;
      id<MTLBuffer>               textureCoordBuffer;
  
@@ -45,7 +56,7 @@
  @public
      struct metal_stream        *stream;    
  }
-@@ -334,6 +358,8 @@
+@@ -334,6 +362,8 @@
          id <MTLFunction> vertexProgram;
          MTLRenderPipelineDescriptor *pQuadPipelineStateDescriptor;
  
@@ -54,15 +65,14 @@
          /* Create a buffer for a full-screen quad */
          static const float vertexData[] = {
              -1.0, -1.0, 0.0, 1.0,
-@@ -458,9 +484,66 @@
-     if (pipelineState) {
+@@ -459,8 +489,65 @@
          [pipelineState release];
          pipelineState = nil;
-+    }
+     }
 +    if (lock) {
 +        [lock release];
 +        lock = nil;
-     }
++    }
 +    if (frameBuf) {
 +        free(frameBuf);
 +        frameBuf = NULL;
@@ -121,7 +131,7 @@
  }
  
  - (void)update_image
-@@ -472,24 +555,52 @@
+@@ -472,24 +559,52 @@
      id<MTLTexture> texture;
      MTLTextureDescriptor *textureDescriptor;
      MTLRegion region;
@@ -130,7 +140,7 @@
 +    pj_size_t frameDataSize;
 +    unsigned width, height, bytesPerRow;
 +    MTLPixelFormat pixelFormat;
-+
+ 
 +    [lock lock];
 +    if (invalidated || !hasFrame || _view == nil) {
 +        [lock unlock];
@@ -152,7 +162,7 @@
 +    if (!frameData) {
 +        return;
 +    }
- 
++
      /* Place the buffer into a texture */
      textureDescriptor = [MTLTextureDescriptor
 -        texture2DDescriptorWithPixelFormat:stream->format
@@ -179,7 +189,7 @@
  
      commandBuffer = [commandQueue commandBuffer];
  
-@@ -515,8 +626,15 @@
+@@ -515,8 +630,15 @@
      [commandBuffer commit];
  
      [texture release];
@@ -196,7 +206,7 @@
  }
  
  
-@@ -537,6 +655,11 @@
+@@ -537,6 +659,11 @@
      pjmedia_vid_dev_param *param = &strm->param;
      CGRect view_rect = CGRectMake(0, 0, param->fmt.det.vid.size.w,
                                    param->fmt.det.vid.size.h);
@@ -208,7 +218,7 @@
      
      if (param->flags & PJMEDIA_VID_DEV_CAP_OUTPUT_RESIZE) {
          view_rect.size.width = param->disp_size.w;
-@@ -566,10 +689,10 @@
+@@ -566,10 +693,10 @@
      strm->view.delegate = strm->renderer;
      [strm->renderer initWithMetalKitView:strm->view];
  
@@ -222,17 +232,60 @@
      } else {
  #if !TARGET_OS_IPHONE
          /* Create the main window */
-@@ -889,22 +1012,19 @@
+@@ -645,6 +772,7 @@
+     PJ_ASSERT_RETURN(pool != NULL, PJ_ENOMEM);
+ 
+     strm = PJ_POOL_ZALLOC_T(pool, struct metal_stream);
++    strm->stateLock = [[NSLock alloc] init];
+     pj_memcpy(&strm->param, param, sizeof(*param));
+     strm->pool = pool;
+     pj_memcpy(&strm->vid_cb, cb, sizeof(*cb));
+@@ -871,7 +999,9 @@
+     struct metal_stream *stream = (struct metal_stream*)strm;
+ 
+     PJ_LOG(4, (THIS_FILE, "Starting Metal video stream"));
++    [stream->stateLock lock];
+     stream->is_running = PJ_TRUE;
++    [stream->stateLock unlock];
+ 
+     return PJ_SUCCESS;
+ }
+@@ -882,6 +1012,10 @@
+                                            const pjmedia_frame *frame)
+ {
+     struct metal_stream *stream = (struct metal_stream*)strm;
++    MetalRenderer *renderer;
++    unsigned frame_size, width, height, bytes_per_row;
++    MTLPixelFormat format;
++    pj_bool_t queued;
+ 
+     /* Video conference just trying to send heart beat for updating timestamp
+      * or keep-alive, this port doesn't need any, just ignore.
+@@ -889,22 +1023,34 @@
      if (frame->size==0 || frame->buf==NULL)
          return PJ_SUCCESS;
  
 -    if (!stream->is_running)
-+    if (!stream->is_running || !stream->renderer)
-         return PJ_EINVALIDOP;
+-        return PJ_EINVALIDOP;
 -    
 -    /* Prevent more than one async rendering task. */
 -    if (stream->is_rendering)
 -        return PJ_EIGNORED;
++    /* Retain the renderer and copy the stream fields under stateLock so that
++     * stop/destroy on the main thread can proceed without waiting (no sleep):
++     * after unlock this thread touches only the retained renderer. */
++    [stream->stateLock lock];
++    if (!stream->is_running || !stream->renderer) {
++        [stream->stateLock unlock];
++        return PJ_EINVALIDOP;
++    }
++    renderer = [stream->renderer retain];
++    frame_size = stream->frame_size;
++    width = stream->size.w;
++    height = stream->size.h;
++    bytes_per_row = stream->bytes_per_row;
++    format = stream->format;
++    [stream->stateLock unlock];
  
 -    if (stream->frame_size >= frame->size)
 -        pj_memcpy(stream->render_buf, frame->buf, frame->size);
@@ -245,32 +298,45 @@
 -                      withObject:nil waitUntilDone:NO];
 +    /* Prevent more than one async rendering task; frame data is copied into
 +     * the renderer so queued rendering never touches this stream. */
-+    if (![stream->renderer queueFrame:frame->buf
-+                             dataSize:frame->size
-+                            frameSize:stream->frame_size
-+                                width:stream->size.w
-+                               height:stream->size.h
-+                          bytesPerRow:stream->bytes_per_row
-+                               format:stream->format])
++    queued = [renderer queueFrame:frame->buf
++                         dataSize:frame->size
++                        frameSize:frame_size
++                            width:width
++                           height:height
++                      bytesPerRow:bytes_per_row
++                           format:format];
++    [renderer release];
++    if (!queued)
 +        return PJ_EIGNORED;
  
      return PJ_SUCCESS;
  }
-@@ -919,9 +1039,11 @@
+@@ -913,16 +1059,18 @@
+ static pj_status_t metal_stream_stop(pjmedia_vid_dev_stream *strm)
+ {
+     struct metal_stream *stream = (struct metal_stream*)strm;
+-    unsigned i;
+-    
++
+     PJ_LOG(4, (THIS_FILE, "Stopping Metal video stream"));
  
++    /* No sleep here: an in-flight put_frame holds its own renderer reference
++     * (see metal_stream_put_frame), so teardown can proceed immediately.
++     * The old fixed 150ms wait ran on every stop and, as pjsua calls stop
++     * multiple times per preview/render teardown (port stop + destroy),
++     * blocked the main thread for ~0.5s when hanging up a video call. */
++    [stream->stateLock lock];
      stream->is_running = PJ_FALSE;
++    [stream->stateLock unlock];
  
 -    /* Wait until the rendering finishes */
-+    /* Give an in-flight put_frame a moment to finish. Do not spin on
-+     * is_rendering here: rendering is dispatched asynchronously to the main
-+     * queue, and when stop() itself is called from the main thread (pjsua
-+     * polled on the main thread) waiting for it would deadlock forever. */
-     for (i = 0; i < 15; i++) pj_thread_sleep(10);
+-    for (i = 0; i < 15; i++) pj_thread_sleep(10);
 -    while (stream->is_rendering);
-     
+-    
      return PJ_SUCCESS;
  }
-@@ -936,24 +1058,26 @@
+ 
+@@ -936,27 +1084,38 @@
  
      metal_stream_stop(strm);
  
@@ -278,14 +344,13 @@
 -        [stream->renderer release];
 -        stream->renderer = nil;
 -    }
-+    /* Main-thread teardown: invalidate the renderer (drops queued frames and
-+     * detaches the view reference) before releasing the view. */
-+    dispatch_sync_on_main_queue(^{
-+        if (stream->renderer) {
-+            [stream->renderer invalidate];
-+            [stream->renderer release];
-+            stream->renderer = nil;
-+        }
++    /* Detach the renderer under stateLock; an in-flight put_frame already
++     * took its own retain before this point, so releasing it here is safe. */
++    MetalRenderer *renderer;
++    [stream->stateLock lock];
++    renderer = stream->renderer;
++    stream->renderer = nil;
++    [stream->stateLock unlock];
  
 -    if (stream->view) {
 -        [stream->view
@@ -294,10 +359,12 @@
 -        [stream->view release];
 -        stream->view = nil;
 -    }
-+        if (stream->view) {
-+            [stream->view removeFromSuperview];
-+            [stream->view release];
-+            stream->view = nil;
++    /* Main-thread teardown: invalidate the renderer (drops queued frames and
++     * detaches the view reference) before releasing the view. */
++    dispatch_sync_on_main_queue(^{
++        if (renderer) {
++            [renderer invalidate];
++            [renderer release];
 +        }
  
 -    if (stream->window) {
@@ -305,11 +372,23 @@
 -                        withObject:nil waitUntilDone:YES];
 -        stream->window = nil;
 -    }
+-    
++        if (stream->view) {
++            [stream->view removeFromSuperview];
++            [stream->view release];
++            stream->view = nil;
++        }
++
 +        if (stream->window) {
 +            [stream->window close];
 +            stream->window = nil;
 +        }
 +    });
-     
++
      pjmedia_vid_dev_conv_destroy_converter(&stream->conv);
  
++    [stream->stateLock release];
++    stream->stateLock = nil;
+     pj_pool_release(stream->pool);
+ 
+     return PJ_SUCCESS;

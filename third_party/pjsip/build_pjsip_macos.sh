@@ -57,6 +57,10 @@ if [ -d "${PATCH_DIR}" ]; then
                 probe_file="pjmedia/src/pjmedia-videodev/metal_dev.m"
                 probe_symbol="queueFrame"
                 ;;
+            0002-h264-fmtp-fallback.patch)
+                probe_file="pjmedia/src/pjmedia/vid_codec_util.c"
+                probe_symbol="has_pktz_mode"
+                ;;
         esac
         if [ -n "$probe_file" ] && [ -n "$probe_symbol" ] \
             && grep -q "$probe_symbol" "$probe_file" 2>/dev/null; then
@@ -71,6 +75,12 @@ if [ -d "${PATCH_DIR}" ]; then
     # 二次验证：Metal 死循环必须已被移除，否则说明补丁没落到编译源里
     if grep -q "while (stream->is_rendering)" pjmedia/src/pjmedia-videodev/metal_dev.m 2>/dev/null; then
         echo "错误: metal_dev.m 仍含 'while (stream->is_rendering)' 死循环，补丁未生效"
+        exit 1
+    fi
+
+    # 二次验证：H264 缺省 profile-level-id 兜底（42E01F）必须已落盘
+    if ! grep -q "42E01F" pjmedia/src/pjmedia/vid_codec_util.c 2>/dev/null; then
+        echo "错误: vid_codec_util.c 未含 H264 42E01F 兜底，补丁未生效"
         exit 1
     fi
 fi

@@ -1,0 +1,46 @@
+--- a/pjmedia/src/pjmedia/vid_codec_util.c
++++ b/pjmedia/src/pjmedia/vid_codec_util.c
+@@ -392,6 +392,7 @@
+     const pj_str_t SPROP_PARAMETER_SETS = {"sprop-parameter-sets", 20};
+     unsigned i;
+     pj_status_t status;
++    pj_bool_t has_pktz_mode = PJ_FALSE;
+ 
+     pj_bzero(h264_fmtp, sizeof(*h264_fmtp));
+ 
+@@ -403,6 +404,7 @@
+             if (status != PJ_SUCCESS)
+                 return status;
+         } else if (pj_stricmp(&fmtp->param[i].name, &PACKETIZATION_MODE)==0) {
++            has_pktz_mode = PJ_TRUE;
+             tmp = pj_strtoul(&fmtp->param[i].val);
+             if (tmp <= 2) 
+                 h264_fmtp->packetization_mode = (pj_uint8_t)tmp;
+@@ -465,14 +467,25 @@
+         }
+     }
+ 
+-    /* When profile-level-id is not specified, use default value "42000A" */
++    /* When profile-level-id is not specified, fall back to Constrained
++     * Baseline Level 3.1 ("42E01F") instead of RFC 6184's "42000A"
++     * (Level 1.0). Some servers (e.g. FreeSWITCH originate) send H264
++     * offers without any fmtp; the Level 1.0 default would clamp the
++     * encoder to ~128x96 / 64kbps and garble the video.
++     */
+     if (h264_fmtp->profile_idc == 0) {
+-        const pj_str_t DEF_PROFILE = {"42000A", 6};
++        const pj_str_t DEF_PROFILE = {"42E01F", 6};
+ 
+         status = init_h264_profile(&DEF_PROFILE, h264_fmtp);
+         if (status != PJ_SUCCESS)
+             return status;
+     }
++
++    /* Likewise, when packetization-mode is absent (typically the whole
++     * fmtp line is missing), negotiate non-interleaved mode 1 so the
++     * answer SDP stays compatible with WebRTC H264 peers. */
++    if (!has_pktz_mode)
++        h264_fmtp->packetization_mode = 1;
+ 
+     return PJ_SUCCESS;
+ }
