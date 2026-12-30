@@ -22,7 +22,7 @@ if not defined VERSION (
     for /f "tokens=3" %%v in ('findstr /r "project.*Voice9Phone.*VERSION" "%SCRIPT_DIR%CMakeLists.txt"') do (
         set VERSION=%%v
     )
-    if not defined VERSION set VERSION=1.0.0
+    if not defined VERSION set VERSION=1.1.0
 )
 set INSTALLER_NAME=Voice9Phone-%VERSION%-x64.exe
 

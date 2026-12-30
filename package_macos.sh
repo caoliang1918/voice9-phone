@@ -44,7 +44,7 @@ DIST_DIR="$SCRIPT_DIR/dist"
 VERSION="${1:-}"
 if [ -z "$VERSION" ]; then
     VERSION="$(grep -oE 'project\(Voice9Phone VERSION [0-9.]+' CMakeLists.txt | grep -oE '[0-9.]+$' || true)"
-    VERSION="${VERSION:-1.0.0}"
+    VERSION="${VERSION:-1.1.0}"
 fi
 DMG_NAME="Voice9Phone-$VERSION-$HOST_ARCH.dmg"
 

@@ -12,7 +12,7 @@
 // 版本号单一数据源：由 CMake 的 project(VERSION) 经 VOICE9_VERSION 宏传入；
 // 未经 CMake 构建时（如 IDE 静态分析）回退到默认值
 #ifndef VOICE9_VERSION
-#define VOICE9_VERSION "1.0.0"
+#define VOICE9_VERSION "1.1.0"
 #endif
 
 int main(int argc, char *argv[])
