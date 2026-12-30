@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QUrl>
 #include <QUrlQuery>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -237,8 +238,10 @@ void ApiServer::handleRegister(QTcpSocket* socket, const QByteArray& body)
     if (accountId.isEmpty()) {
         QJsonObject err;
         err["success"] = false;
-        err["message"] = "Failed to add account";
-        sendJson(socket, 500, "Internal Server Error", err);
+        const QString reason = AccountManager::instance().lastError();
+        err["message"] = reason.isEmpty() ? QStringLiteral("Failed to add account") : reason;
+        // 通话中 configure 拒绝等属于状态冲突，409 提示调用方通话结束后重试
+        sendJson(socket, 409, "Conflict", err);
         return;
     }
 
@@ -261,8 +264,22 @@ void ApiServer::handleRegister(QTcpSocket* socket, const QByteArray& body)
 void ApiServer::handleDeleteRegister(QTcpSocket* socket, const QByteArray& path)
 {
     // 解析 query 参数：?account_id=xxx@yyy
-    QUrlQuery query(QString::fromUtf8(path.mid(path.indexOf('?'))));
-    QString accountId = query.queryItemValue("account_id").trimmed();
+    // 不用 QUrlQuery::queryItemValue：account_id 含未编码的 @ 和 : 时，
+    // Qt 6 判定 item 非 FullyDecoded 会返回空值（实测复现），改为手动拆分
+    // + fromPercentEncoding，同时兼容编码/未编码两种调用方
+    QString accountId;
+    const int qPos = path.indexOf('?');
+    if (qPos >= 0) {
+        const QString query = QString::fromUtf8(path.mid(qPos + 1));
+        const QStringList pairs = query.split('&', Qt::SkipEmptyParts);
+        for (const QString& pair : pairs) {
+            const int eq = pair.indexOf('=');
+            if (eq > 0 && pair.left(eq) == QLatin1String("account_id")) {
+                accountId = QUrl::fromPercentEncoding(pair.mid(eq + 1).toUtf8()).trimmed();
+                break;
+            }
+        }
+    }
 
     if (accountId.isEmpty()) {
         QJsonObject err;

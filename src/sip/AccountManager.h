@@ -79,6 +79,11 @@ public:
     Q_INVOKABLE bool hasAccount(const QString& accountId) const { return findAccount(accountId) != nullptr; }
 
     /**
+     * @brief 最近一次 addAccount 失败原因（成功时为空），供 HTTP API 回传调用方
+     */
+    Q_INVOKABLE QString lastError() const { return m_lastError; }
+
+    /**
      * @brief 添加账号并发起注册（同 id 已存在则重新配置）
      * @param enabled 是否启用自动注册：false 时创建后不发送 REGISTER，
      *                供启动时从配置恢复“已关闭”状态的账号使用
@@ -177,4 +182,5 @@ private:
     QList<SipAccount*> m_accounts;
     QList<SipAccount*> m_retiringAccounts;   // 已移出列表、等待注销确认后销毁
     QString m_defaultAccountId;
+    QString m_lastError;                     // addAccount 最近失败原因
 };

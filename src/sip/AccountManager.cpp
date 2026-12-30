@@ -127,6 +127,7 @@ QString AccountManager::addAccount(const QString& server,
     QString usr = username.trimmed();
     if (srv.isEmpty() || usr.isEmpty() || password.isEmpty()) {
         LOG_WARNING("Add account: server/username/password must not be empty");
+        m_lastError = "server/username/password must not be empty";
         return QString();
     }
 
@@ -138,6 +139,7 @@ QString AccountManager::addAccount(const QString& server,
     if (isNew && m_accounts.size() >= MaxAccounts) {
         LOG_WARNING("Add account rejected: maximum number of accounts reached ("
                     + QString::number(MaxAccounts) + ")");
+        m_lastError = QString("maximum number of accounts reached (%1)").arg(MaxAccounts);
         return QString();
     }
 
@@ -177,7 +179,21 @@ QString AccountManager::addAccount(const QString& server,
 
     if (!acc->configure(srv, usr, password, transport, displayName, regPeriod, enabled)) {
         LOG_ERROR("Add account failed (configure error): " + id);
+        // configure 拒绝（如通话中）不能留下未填充的空壳账号（UI 显示 sip:@()）：
+        // 新账号回滚销毁，已有账号保持原配置，均返回空串表示失败
+        m_lastError = "account configuration rejected (active call in progress?)";
+        if (isNew) {
+            int r = m_accounts.indexOf(acc);
+            if (r >= 0) {
+                beginRemoveRows(QModelIndex(), r, r);
+                m_accounts.removeAt(r);
+                endRemoveRows();
+            }
+            acc->deleteLater();
+        }
+        return QString();
     }
+    m_lastError.clear();
 
     // 首个账号自动设为默认；已有默认则保持不变
     if (m_defaultAccountId.isEmpty()) {
