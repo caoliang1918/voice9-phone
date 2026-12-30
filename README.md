@@ -1,310 +1,320 @@
+**English** | [简体中文](README_zh.md)
+
 # Voice9 Phone
 
-基于 Qt 6 + PJSIP 的跨平台桌面 SIP 音视频电话客户端。
+A cross-platform desktop SIP audio/video softphone built with Qt 6 + PJSIP.
 
-## 功能特性
+## Features
 
-### 基础呼叫
+### Core Calling
 
-- SIP 注册/注销（支持 UDP / TCP 传输，账号绑定传输层，保证对话内请求与注册走同一条连接）
-- NAT 处理交给服务端：Via/Contact 保持本地私网地址 + `;rport`，
-  不做客户端自穿透（不改写公网地址、不带 `;ob` / `;alias`），
-  由 Kamailio nathelper 通过 received/rport 检测处理，与硬件话机信令行为一致
-- 本地 SIP 端口使用 1xxxx 五位数随机端口（10000~19999，避开 5060），
-  绑定失败自动换新端口重试，UDP/TCP 各自独立随机
-- 拨打/接听语音、视频通话
-- 来电振铃（本地铃声播放）与来电视窗
-- 向主叫回送 `180 Ringing`
-- 通话计时（状态栏实时显示）
-- 呼叫转接与忙转（通话中弹出目标号码对话框，两个动作分开）：
-  - 转接（协商式）：保持原通话 → 先呼叫转接目标 → 对方接通后发 REFER + Replaces 桥接两端，
-    桥接建立后本端自动挂断；目标未接/取消时自动恢复原通话
-  - 忙转：发 REFER 后本端立即挂断
-- 通话保持/恢复
-- 音频/视频静音
-- DTMF 信号发送（RFC 2833，通话内内联数字键盘，按键即发）
+- SIP register/unregister (UDP / TCP transports, transport bound per account so in-dialog requests and REGISTER always travel over the same connection)
+- NAT handling is delegated to the server: Via/Contact keep the local private address plus `;rport`, with no client-side self-traversal (no public address rewriting, no `;ob` / `;alias`), letting Kamailio `nathelper` detect NAT via received/rport — consistent with hardware phone behavior
+- Local SIP ports use random 5-digit ports in the 1xxxx range (10000~19999, avoiding 5060); on bind failure a new port is picked automatically, UDP and TCP each independently
+- Place and receive voice and video calls
+- Incoming call ringing (local ringtone playback) and incoming call video preview
+- Sends `180 Ringing` back to the caller
+- Call duration timer (real-time in the status bar)
+- Attended transfer and blind (busy) transfer — a target-number dialog during a call, with the two actions separated:
+  - Attended transfer (negotiated): hold the original call → call the transfer target → once the target answers, bridge both legs via REFER + Replaces; this endpoint hangs up automatically after the bridge is established; if the target does not answer or the transfer is canceled, the original call is restored
+  - Busy transfer: send REFER, then hang up immediately
+- Call hold / resume
+- Audio/video mute
+- DTMF signaling (RFC 2833, inline dialpad during calls, sent on key press)
 
-### 自动应答
+### Auto-Answer
 
-- 定时自动应答（可配置延迟秒数）
-- 支持 FreeSWITCH `NOTIFY Event: talk` 触发自动接听：
-  通过自定义 pjsip 模块拦截未订阅的 NOTIFY（协议栈默认回 500），
-  回 `200 OK` 并接听振铃中的来电
+- Timed auto-answer (configurable delay in seconds)
+- FreeSWITCH `NOTIFY Event: talk` triggered auto-answer:
+  a custom pjsip module intercepts unsubscribed NOTIFYs (which the stack would otherwise answer with 500),
+  replies `200 OK` and picks up the ringing incoming call
 
-### 通话录音
+### Call Recording
 
-- 通话建立后自动录音（PJSIP `AudioMediaRecorder`，录制双向混音）
-- 录音按天分目录：`~/Documents/voice9-phone/record/YYYYMMDD/`
-- 文件名格式：`2026-08-18_22-38-00_主叫_被叫_标识.wav`
-  - 标识优先取 INVITE 携带的 `V9-CALL-ID` 头（Kamailio 透传），未携带时回退到毫秒时间戳
-  - 来电：对方为主叫、本地账号为被叫；去电反之
-- 录音默认保留最近 30 天，过期自动清理
+- Automatic recording once a call is established (PJSIP `AudioMediaRecorder`, mixed two-way audio)
+- Recordings organized per day: `~/Documents/voice9-phone/record/YYYYMMDD/`
+- File name format: `2026-08-18_22-38-00_caller_callee_tag.wav`
+  - The tag prefers the `V9-CALL-ID` header carried in the INVITE (passed through by Kamailio), falling back to a millisecond timestamp when absent
+  - For inbound calls the remote party is the caller and the local account the callee; reversed for outbound
+- Recordings are kept for the last 30 days by default; expired files are cleaned automatically
 
-### HTTP API（外部控制）
+### HTTP API (External Control)
 
-- 内置轻量 HTTP 服务（端口 **5070**，仅监听本机 localhost），供外部工具驱动注册与呼叫，支持多账号管理：
+- Built-in lightweight HTTP service (port **5070**, listening on localhost only) lets external tools drive registration and calls, with multi-account support:
 
-| 接口 | 方法 | 说明 |
+| Endpoint | Method | Description |
 |---|---|---|
-| `/api/register` | POST | 注册/更新账号，body：`{"username", "display_name", "secret", "domain", "transport"}`（兼容 `domian`/`protocol`/`protocal`），返回 `account_id`、`transport`、`reg_state` |
-| `/api/register` | DELETE | 删除指定账号，query：`?account_id=username@server` |
-| `/api/unregister` | POST | 注销指定账号的 REGISTER（保留账号配置），body：`{"account_id": "username@server"}` |
-| `/api/invite` | POST | 发起外呼，body：`{"called": "号码", "account_id": "可选，不传走默认账号"}`，未注册时返回 409 |
-| `/api/answer` | POST | 应答来电，body：`{"username": "可选，不传应答当前活跃通话"}`，无来电时返回 409 |
-| `/api/hangup` | POST | 挂断当前通话，无活动通话时返回 409 |
-| `/api/status` | GET | 查询所有账号注册状态列表（`accounts` 数组）、本地 UDP/TCP 端口，顶层保留 `registered`/`username`/`server` 等兼容字段 |
+| `/api/register` | POST | Register/update an account, body: `{"username", "display_name", "secret", "domain", "transport"}` (also accepts legacy `domian`/`protocol`/`protocal`); returns `account_id`, `transport`, `reg_state` |
+| `/api/register` | DELETE | Remove an account, query: `?account_id=username@server` |
+| `/api/unregister` | POST | Unregister an account (keeps its configuration), body: `{"account_id": "username@server"}` |
+| `/api/invite` | POST | Place an outbound call, body: `{"called": "number", "account_id": "optional, defaults to the default account"}`; returns 409 when not registered |
+| `/api/answer` | POST | Answer an incoming call, body: `{"username": "optional, answers the active call when omitted"}`; returns 409 when no call is ringing |
+| `/api/hangup` | POST | Hang up the current call; returns 409 when no call is active |
+| `/api/status` | GET | Lists registration state of all accounts (`accounts` array) and local UDP/TCP ports; keeps top-level `registered`/`username`/`server` fields for compatibility |
 
-- 账号唯一标识为 `account_id`（格式 `username@server`），在 register 响应和 status 的 accounts 数组中返回
-- 基于 QTcpServer 手写 HTTP/1.1 解析（Content-Length 定长），不引入额外依赖；
-  统一返回 JSON（`success` + `message`）
+- Each account is uniquely identified by `account_id` (format `username@server`), returned in the register response and in the status `accounts` array
+- Hand-written HTTP/1.1 parsing on top of QTcpServer (fixed length via Content-Length), no extra dependencies;
+  unified JSON responses (`success` + `message`)
 
-### 通话统计
+### Call Statistics
 
-- 通话中点击柱状图按钮弹出统计层（暗色遮罩 + 居中面板，参考 Linphone），每秒刷新：
-  - 编码解码器（如 opus / 48 kHz）、IP 系列、ICE 状态
-  - 上/下行瞬时带宽（RTCP 字节增量换算，kbits/s）
-  - 发送/接收丢包率（RTCP SR/RR 统计）
-  - 抖动缓冲器（接收方向包间隔抖动均值，ms）
+- A bar-chart button during calls opens a stats overlay (dark scrim + centered panel, Linphone-style), refreshed every second:
+  - Codec (e.g. opus / 48 kHz), IP family, ICE state
+  - Instantaneous up/down bandwidth (converted from RTCP byte deltas, kbits/s)
+  - Send/receive packet loss ratio (RTCP SR/RR statistics)
+  - Jitter buffer (mean inter-arrival jitter in the receive direction, ms)
 
-### 日志与存储
+### Logging & Storage
 
-- 日志按天生成文件：`~/Documents/voice9-phone/logs/20260818.log`
-- 日志默认保留最近 5 天，运行中每分钟检测日期切换并清理过期文件
-- 收到的 SIP 请求打印日志：INVITE 打印完整消息（含 SDP），BYE/ACK/CANCEL 等打印请求摘要
+- Log files generated per day: `~/Documents/voice9-phone/logs/20260818.log`
+- Logs kept for the last 5 days by default; date rollover and cleanup checked every minute at runtime
+- Received SIP requests are logged: INVITE logs the full message (including SDP); BYE/ACK/CANCEL etc. log a request summary
 
-### 数据与配置
+### Data & Configuration
 
-- 通话记录（来电/去电/时长，持久化存储）
-- 联系人管理
-- SIP 账号、传输方式、编解码开关、音视频设备等设置持久化
-### 音频与视频通话
+- Call history (incoming/outgoing/duration, persisted)
+- Contact management
+- Persistent settings for SIP accounts, transports, codec toggles, audio/video devices
 
-- **音频通话**：默认模式，SDP 不包含视频编解码器（H.264/VP8），确保与纯音频终端兼容
-- **视频通话**：可选启用，SDP 包含 H.264 视频编解码器
-- **动态编解码器管理**：音频通话时临时禁用视频编解码器，通话发起后立即恢复原始优先级，不影响后续视频通话
-- **音频编解码器优先级**（从高到低）：
-  - Opus (48kHz, 自适应) — 最高音质，现代标准
-  - G.722 (16kHz 宽带) — 宽带音频
-  - G.729 (8kHz, 8kbps) — 低带宽场景
-  - PCMU/PCMA (G.711u/a) — 通用保底
-- **视频编解码器**：H.264（仅在视频通话时启用）
-- **编解码器运行时注册**：
-  - G.729 (bcg729)：需要运行时调用 `pjmedia_codec_bcg729_init()` 注册
-  - Opus：需要运行时调用 `pjmedia_codec_opus_init()` 注册
+### Audio & Video Calls
 
-### 界面
+- **Audio calls**: default mode; SDP excludes video codecs (H.264/VP8) for compatibility with audio-only endpoints
+- **Video calls**: optionally enabled; SDP includes the H.264 video codec
+- **Dynamic codec management**: video codecs are temporarily disabled for audio calls and restored immediately after the call is initiated, leaving later video calls unaffected
+- **Audio codec priority** (highest to lowest):
+  - Opus (48 kHz, adaptive) — best quality, modern standard
+  - G.722 (16 kHz wideband)
+  - G.729 (8 kHz, 8 kbps) — low-bandwidth scenarios
+  - PCMU/PCMA (G.711u/a) — universal fallback
+- **Video codec**: H.264 (enabled only for video calls)
+- **Runtime codec registration**:
+  - G.729 (bcg729): requires `pjmedia_codec_bcg729_init()` at runtime
+  - Opus: requires `pjmedia_codec_opus_init()` at runtime
 
-- QML 实现：拨号盘、通话界面（含状态栏、操作按钮、视频预览）、
-  通话记录、联系人、设置五个视图
-- 通话界面为 Linphone 风格深色设计：顶部计时徽标、中间头像/联系人信息、
-  底部圆形操作按钮（静音/扬声器/视频/保持/挂断）、来电接听/拒绝
-- 通话界面左上角辅助按钮：拨号盘（内联 DTMF 键盘，顶边对齐顶部栏下沿）→
-  转接（转接/忙转对话框）→ 查看码率（统计弹层）
-- 状态栏右上角显示当前注册账号（SIP URI）
-- 注册/注销合并为单个切换按钮（按状态显示 Register / Registering... / Unregister / Re-register）
+### UI
 
-## 系统要求
+- Implemented in QML: five views — dialpad, call screen (status bar, action buttons, video preview), call history, contacts, settings
+- Linphone-style dark call screen: duration badge at top, avatar/contact info in the middle, round action buttons at the bottom (mute / speaker / video / hold / hangup), answer/decline for incoming calls
+- Secondary buttons at the top-left of the call screen: dialpad (inline DTMF keyboard, aligned under the top bar) →
+  transfer (attended/busy transfer dialog) → view bitrate (stats overlay)
+- The status bar shows the registered account (SIP URI) at the top right
+- Register/unregister merged into a single toggle button (shows Register / Registering... / Unregister / Re-register by state)
+
+## Requirements
 
 - Qt 6.4+
 - CMake 3.22+
 - PJSIP 2.17
-- FFmpeg 8.x（Windows）/ Homebrew 最新版（macOS）
+- FFmpeg 8.x (Windows) / latest Homebrew build (macOS)
 - macOS 12+ / Windows 10+
 
-## 快速启动
+## Quick Start
 
-项目提供跨平台启动脚本，自动处理进程管理和构建流程。
+Cross-platform launcher scripts handle process management and building.
 
 ### macOS
 
 ```bash
-# 直接启动（停止旧实例并启动，不重新构建）
+# Just run (stop old instance and launch, no rebuild)
 ./run.sh
 
-# 重新构建并启动
+# Rebuild and run
 ./run.sh build
 
-# 重启应用（停止后重新启动）
+# Restart (stop then launch)
 ./run.sh restart
 
-# 清理构建目录
+# Clean build directory
 ./run.sh clean
 
-# 查看应用状态（显示 PID 和内存占用）
+# Show app status (PID and memory)
 ./run.sh status
 ```
 
 ### Windows
 
 ```bat
-REM 直接启动
+REM Just run
 run.bat
 
-REM 重新构建并启动
+REM Rebuild and run
 run.bat build
 
-REM 重启
+REM Restart
 run.bat restart
 
-REM 清理
+REM Clean
 run.bat clean
 
-REM 查看状态
+REM Show status
 run.bat status
 ```
 
-## 从零构建指南
+## Build from Scratch
 
-### macOS 构建步骤
+### macOS
 
 ```bash
-# 1. 安装依赖
+# 1. Install dependencies
 brew install qt ffmpeg bcg729 speex speexdsp opus
 
-# 2. 编译 PJSIP（含 G.729、Opus、H.264 支持）
+# 2. Build PJSIP (with G.729, Opus, H.264 support)
 cd third_party/pjsip
 chmod +x build_pjsip_macos.sh
 ./build_pjsip_macos.sh
 
-# 3. 编译项目
+# 3. Build the project
 ./run.sh build
 ```
 
-### Windows 构建步骤
+### Windows
 
-#### 第一步：安装必要工具
+#### Step 1: Install required tools
 
-| 组件 | 要求 | 安装路径 |
-|------|------|----------|
-| Visual Studio | 2022，勾选「使用 C++ 的桌面开发」工作负载 | 默认 |
-| Qt 6 | 6.4+，MSVC 2022 64-bit 套件 | `C:\Qt\6.8.3\msvc2022_64` |
-| CMake | 3.22+ | Qt 安装器自带 |
+| Component | Requirement | Install path |
+|-----------|-------------|--------------|
+| Visual Studio | 2022 with the "Desktop development with C++" workload | Default |
+| Qt 6 | 6.4+, MSVC 2022 64-bit kit | `C:\Qt\6.8.3\msvc2022_64` |
+| CMake | 3.22+ | Bundled with the Qt installer |
 
-> **可选**：OpenSSL x64（启用 SIP over TLS），从 https://slproweb.com/products/Win32OpenSSL.html 下载安装到默认路径 `C:\Program Files\OpenSSL-Win64`
+> **Optional**: OpenSSL x64 (enables SIP over TLS) — download from https://slproweb.com/products/Win32OpenSSL.html and install to the default `C:\Program Files\OpenSSL-Win64`
 
-#### 第二步：编译 PJSIP 及其依赖
+#### Step 2: Build PJSIP and its dependencies
 
-在 **CMD**（非 PowerShell）中执行：
+Run in **CMD** (not PowerShell):
 
 ```bat
 cd third_party\pjsip
 build_pjsip_windows.bat
 ```
 
-脚本会自动完成以下工作（无需手动下载）：
+The script handles everything automatically (no manual downloads):
 
-| 组件 | 版本 | 产物路径 |
-|------|------|----------|
-| PJSIP | 2.17 | `C:\pjsip\include`、`C:\pjsip\lib` |
-| FFmpeg | 8.1 shared | `C:\ffmpeg`（含 .lib 和 .dll） |
+| Component | Version | Output path |
+|-----------|---------|-------------|
+| PJSIP | 2.17 | `C:\pjsip\include`, `C:\pjsip\lib` |
+| FFmpeg | 8.1 shared | `C:\ffmpeg` (includes .lib and .dll) |
 | bcg729 | 1.1.1 | `C:\pjsip\lib\bcg729.lib` |
 | Opus | 1.4 | `C:\pjsip\lib\opus.lib` |
 
-编译产物布局：
+Build output layout:
 
 ```
 C:\pjsip
-├── include\    PJSIP + bcg729 头文件
-├── lib\        静态库（pjsua2.lib、bcg729.lib、opus.lib 等）
-└── dll\        运行时 DLL（FFmpeg），部署时复制到 exe 同目录
+├── include\    PJSIP + bcg729 headers
+├── lib\        static libraries (pjsua2.lib, bcg729.lib, opus.lib, etc.)
+└── dll\        runtime DLLs (FFmpeg) — copy next to the exe when deploying
 ```
 
-#### 第三步：构建并运行应用
+#### Step 3: Build and run the app
 
 ```bat
 set QTDIR=C:\Qt\6.8.3\msvc2022_64
 run.bat build
 ```
 
-`run.bat build` 会：
-1. 停止正在运行的实例
-2. CMake 配置（`-DPJSIP_ROOT=C:\pjsip` + Qt 前缀）
-3. MSBuild 增量编译 Release x64
-4. `windeployqt6` 部署 Qt 运行时 DLL
-5. 复制 FFmpeg DLL 到 exe 同目录
-6. 启动应用
+`run.bat build` will:
+1. Stop running instances
+2. Configure CMake (`-DPJSIP_ROOT=C:\pjsip` + Qt prefix)
+3. Incrementally build Release x64 with MSBuild
+4. Deploy Qt runtime DLLs via `windeployqt6`
+5. Copy FFmpeg DLLs next to the exe
+6. Launch the app
 
-#### 产物部署
+#### Deployment
 
-`build\Release\Voice9Phone.exe` 及其同目录 DLL 即为可分发产物，
-整个 `build\Release` 文件夹复制到目标机器即可运行（无需安装任何运行时）。
+`build\Release\Voice9Phone.exe` plus the DLLs in the same folder form the distributable —
+copy the whole `build\Release` folder to a target machine and it runs (no runtime installation required).
 
-#### 构建安装包（可选）
+#### Build the installer (optional)
 
-与 macOS 的 `package_macos.sh` 对应，Windows 使用 `package_windows.bat`：
+The counterpart of macOS's `package_macos.sh` is `package_windows.bat`:
 
-1. 下载安装 [Inno Setup 6](https://jrsoftware.org/isdl.php)
-2. 运行：
+1. Download and install [Inno Setup 6](https://jrsoftware.org/isdl.php)
+2. Run:
 
 ```bat
-package_windows.bat [版本号]
+package_windows.bat [version]
 ```
 
-流程与 macOS 一致：Release 构建 → 部署 Qt/FFmpeg 运行时 → 生成安装包。
+Same flow as macOS: Release build → deploy Qt/FFmpeg runtimes → generate installer.
 
-产物位于 `dist\Voice9Phone-<版本>-x64.exe`（与 macOS DMG 输出目录一致）。
+Output: `dist\Voice9Phone-<version>-x64.exe` (same dist directory as the macOS DMG).
 
-#### 常见问题
+#### Troubleshooting
 
-| 问题 | 解决方案 |
-|------|----------|
-| `PJSIP root` 找不到头文件 | 确认 `C:\pjsip\include\pjsua2.hpp` 存在，先完成第二步 |
-| `LNK1104 无法打开文件 ws2_32.lib` | Visual Studio 未安装「使用 C++ 的桌面开发」工作负载 |
-| 运行时提示缺少 DLL | 确认 `windeployqt6` 执行成功，FFmpeg DLL 已复制 |
-| 音频/视频设备为空 | Windows 设置 → 隐私 → 麦克风/相机，允许桌面应用访问 |
+| Problem | Solution |
+|---------|----------|
+| `PJSIP root` cannot find headers | Confirm `C:\pjsip\include\pjsua2.hpp` exists; finish Step 2 first |
+| `LNK1104 cannot open ws2_32.lib` | Visual Studio missing the "Desktop development with C++" workload |
+| Missing DLL at runtime | Confirm `windeployqt6` ran successfully and FFmpeg DLLs were copied |
+| Audio/video device lists empty | Windows Settings → Privacy → Microphone/Camera, allow desktop apps |
 
-## 项目结构
+## Project Structure
 
 ```
 voice9-phone/
-├── CMakeLists.txt          # 构建配置
+├── CMakeLists.txt          # Build configuration
 ├── src/
-│   ├── main.cpp            # 应用入口
-│   ├── app/                # 应用初始化（PJSIP mainThreadOnly + 事件轮询）
-│   ├── sip/                # SIP 协议层
-│   │   ├── SipEndpoint     # PJSIP 端点：传输层、NOTIFY 拦截模块
-│   │   ├── SipAccount      # 账号注册（绑定 UDP/TCP 传输层）
-│   │   ├── SipCall         # 单路呼叫：状态、计时、媒体、转接/忙转、音频统计
-│   │   └── CallManager     # 呼叫管理：呼入呼出、自动应答、历史记录
-│   ├── media/              # 音视频设备管理
-│   ├── net/                # 本地 HTTP API 服务（ApiServer，5070 端口）
-│   ├── ui/                 # QML 界面与数据模型
-│   ├── config/             # 配置管理（QSettings 持久化）
-│   └── utils/              # 工具类（日志、存储目录管理等）
-├── resources/              # 资源文件（铃声、图标、翻译）
-└── third_party/pjsip/      # PJSIP 编译脚本与安装目录
+│   ├── main.cpp            # Application entry
+│   ├── app/                # App bootstrap (PJSIP mainThreadOnly + event polling)
+│   ├── sip/                # SIP protocol layer
+│   │   ├── SipEndpoint     # PJSIP endpoint: transports, NOTIFY interception module
+│   │   ├── SipAccount      # Account registration (bound to UDP/TCP transport)
+│   │   ├── SipCall         # Single call: state, timing, media, transfer, audio stats
+│   │   └── CallManager     # Call orchestration: inbound/outbound, auto-answer, history
+│   ├── media/              # Audio/video device management
+│   ├── net/                # Local HTTP API server (ApiServer, port 5070)
+│   ├── ui/                 # QML UI and data models
+│   ├── config/             # Configuration (QSettings persistence)
+│   └── utils/              # Utilities (logging, storage directory management, etc.)
+├── resources/              # Assets (ringtones, icons, translations)
+└── third_party/pjsip/      # PJSIP build scripts and install directory
 ```
 
-## 技术要点
+## Technical Notes
 
-- **PJSIP 与 Qt 事件循环集成**：启用 `mainThreadOnly`，用轮询驱动
-  `libHandleEvents` 与通话计时，避免跨线程回调崩溃和计时器失效
-- **NOTIFY 拦截**：注册自定义 `pjsip_module`（优先级
-  `PJSIP_MOD_PRIORITY_TSX_LAYER + 1`），拦截 dialog 内无订阅的 NOTIFY
-  并回 200 OK，避免协议栈默认回 500
-- **传输层绑定**：TCP 注册时通过 `AccountConfig.sipConfig.transportId`
-  绑定 TCP 传输，确保 BYE 等对话内请求从原对话连接发出，
-  兼容按 RFC 5626 outbound flow 校验的 SBC
-- **NAT 穿透策略（关闭客户端自穿透）**：PJSIP 默认会从注册响应学到公网映射后
-  自行把 Via/Contact 改写为公网地址，并附加 `;ob`（RFC 5626 outbound）与空值 `;alias`，
-  这会使服务端（Kamailio）的 NAT 检测全部失效、信令转发路径异常。
-  本项目显式关闭 `natConfig.contactRewriteUse` / `viaRewriteUse` / `sipOutboundUse`
-  及 `pjsip_cfg()->endpt.req_has_via_alias`，Via/Contact 保持私网地址，
-  NAT 处理统一交给服务端
-- **认证凭据预发**：重编 PJSIP 时启用 `PJSIP_AUTH_HEADER_CACHING` /
-  `PJSIP_AUTH_AUTO_SEND_NEXT`（应用侧 CMake 同步定义，避免条件编译导致的
-  结构体 ABI 不一致），同一认证会话内后续请求主动携带 Authorization，
-  减少通话中的多余 401 挑战交互
-- **自定义头解析**：来电时从 INVITE 原始消息提取 `V9-CALL-ID` 头
-  （`SipEndpoint::headerValueFromRxData`），用于录音文件命名
-- **存储管理**：`StorageManager` 统一管理日志/录音目录与按保留天数清理，
-  日志 `~/Documents/voice9-phone/logs/`，录音 `~/Documents/voice9-phone/record/`
-- **随机本地端口**：SIP 传输层不使用固定 5060，每次启动在 10000~19999 随机选端口，
-  `transportCreate` 失败时换新端口重试，实际绑定端口可通过 `/api/status` 查询
-- **内置 HTTP API**：`ApiServer`（QTcpServer）提供 register/unregister/invite/answer/hangup/status 六个 JSON 接口，
-  支持多账号管理（通过 `account_id` 区分），复用 `AccountManager` / `CallManager` 既有链路，不另起线程
-- **动态编解码器管理**：`SipCall` 类提供 `saveVideoCodecPriorities()` / `disableVideoCodecs()` /
-  `restoreVideoCodecPriorities()` 三个方法，音频通话时临时禁用视频编解码器（H.264/VP8/VP9），
-  确保 SDP 不包含视频 codec，与纯音频终端兼容；通话发起后立即恢复原始优先级，不影响后续视频通话
-- **跨平台启动脚本**：`run.sh`（macOS/Linux）和 `run.bat`（Windows）提供统一的启动、构建、重启、清理、状态查询功能，
-  自动处理进程管理和增量构建，避免手动操作 CMake
+- **PJSIP + Qt event loop integration**: `mainThreadOnly` enabled, driving
+  `libHandleEvents` and call timing via polling to avoid cross-thread callback crashes and timer issues
+- **NOTIFY interception**: a custom `pjsip_module` (priority
+  `PJSIP_MOD_PRIORITY_TSX_LAYER + 1`) catches unsubscribed NOTIFYs within dialogs and replies 200 OK,
+  instead of the stack's default 500
+- **Transport binding**: for TCP registration, `AccountConfig.sipConfig.transportId` binds the TCP
+  transport so in-dialog requests such as BYE leave over the original connection —
+  compatible with SBCs validating RFC 5626 outbound flows
+- **NAT strategy (client self-traversal disabled)**: by default PJSIP learns the public mapping from
+  registration responses and rewrites Via/Contact to public addresses, appending `;ob` (RFC 5626
+  outbound) and empty `;alias`, which defeats server-side (Kamailio) NAT detection and breaks
+  signaling routing. This project explicitly disables `natConfig.contactRewriteUse` /
+  `viaRewriteUse` / `sipOutboundUse` and `pjsip_cfg()->endpt.req_has_via_alias`, keeping Via/Contact
+  private and delegating all NAT handling to the server
+- **Pre-sent auth credentials**: PJSIP is rebuilt with `PJSIP_AUTH_HEADER_CACHING` /
+  `PJSIP_AUTH_AUTO_SEND_NEXT` (mirrored in the app's CMake to avoid struct ABI mismatch from
+  conditional compilation), so subsequent requests within the same auth session proactively carry
+  Authorization, eliminating extra 401 challenges mid-call
+- **Custom header parsing**: inbound INVITEs are scanned for the `V9-CALL-ID` header
+  (`SipEndpoint::headerValueFromRxData`) from the raw message, used in recording file names
+- **Storage management**: `StorageManager` centralizes log/recording directories with
+  retention-based cleanup — logs in `~/Documents/voice9-phone/logs/`, recordings in
+  `~/Documents/voice9-phone/record/`
+- **Random local ports**: SIP transports never use fixed 5060; a port in 10000~19999 is chosen at
+  each startup, retried with a new port if `transportCreate` fails; the actual bound port is
+  queryable via `/api/status`
+- **Built-in HTTP API**: `ApiServer` (QTcpServer) exposes register/unregister/invite/answer/hangup/status
+  as six JSON endpoints with multi-account support (via `account_id`), reusing existing
+  `AccountManager` / `CallManager` paths without extra threads
+- **Dynamic codec management**: `SipCall` provides `saveVideoCodecPriorities()` /
+  `disableVideoCodecs()` / `restoreVideoCodecPriorities()` — video codecs (H.264/VP8/VP9) are
+  temporarily disabled for audio calls so the SDP carries no video codec (audio-endpoint
+  compatibility), restored right after the call is initiated
+- **Cross-platform launchers**: `run.sh` (macOS/Linux) and `run.bat` (Windows) provide unified
+  run / build / restart / clean / status commands, handling process management and incremental
+  builds automatically without manual CMake invocations
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+简体中文文档见 [README_zh.md](README_zh.md)。
