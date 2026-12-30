@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <MetalKit/MetalKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <AVFoundation/AVFoundation.h>
 
 #include "VideoWindowBridge.h"
 
@@ -13,6 +14,18 @@
 //  - 本地预览不向 pjsua_vid_preview_start 传 OUTPUT_WINDOW：PJSIP 2.17 metal_init_view
 //    会先把 param.window 覆写为 MTKView 自身再调用 set_cap，导致 addSubview:self 崩溃。
 //  - 两个容器均为黑色背景、圆角裁切，隐藏/显示只切 container.hidden。
+
+// 主动触发麦克风/摄像头权限弹窗（macOS 10.14+）。completion 回调无需处理结果：
+// 真正的设备可用性在通话时由 PJSIP/CoreAudio 再行校验；此处仅为提前弹出系统授权框。
+void VideoWindowBridge::requestMediaPermissions()
+{
+    if (@available(macOS 10.14, *)) {
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
+                                 completionHandler:^(BOOL granted) { (void)granted; }];
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
+                                 completionHandler:^(BOOL granted) { (void)granted; }];
+    }
+}
 
 @interface V9VideoWindowState : NSObject {
 @public

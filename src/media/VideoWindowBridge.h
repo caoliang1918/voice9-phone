@@ -29,6 +29,15 @@ public:
     static VideoWindowBridge& instance();
 
     /**
+     * @brief 主动触发 macOS 麦克风/摄像头权限申请弹窗
+     *
+     * macOS 默认在应用首次实际访问采集设备（如开始通话）时才弹权限框；本方法在启动
+     * 阶段提前调用 AVFoundation 的 requestAccessForMediaType，使权限弹窗在安装后首次
+     * 打开时即出现。仅 macOS 生效，其它平台为空实现。
+     */
+    static void requestMediaPermissions();
+
+    /**
      * @brief 设置宿主窗口句柄（macOS: QQuickWindow::winId() 返回的 NSView*，兼容 NSWindow*）
      */
     Q_INVOKABLE void setRootView(quintptr viewHandle);

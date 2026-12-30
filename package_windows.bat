@@ -191,6 +191,25 @@ set ISS_TEMP=%DIST_DIR%\.installer_temp.iss
     echo Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '^&', '^&^&')}}"; Flags: nowait postinstall skipifsilent
 ) > "%ISS_TEMP%"
 
+REM ── 4.1 卸载清理：安装目录残留 + 询问式删除用户数据（注册表/文档目录）──────
+>>"%ISS_TEMP%" echo [UninstallDelete]
+>>"%ISS_TEMP%" echo Type: filesandordirs; Name: "{app}"
+>>"%ISS_TEMP%" echo.
+>>"%ISS_TEMP%" echo [Code]
+>>"%ISS_TEMP%" echo // 卸载完成后询问是否删除用户数据（设置、日志、通话录音）
+>>"%ISS_TEMP%" echo procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+>>"%ISS_TEMP%" echo begin
+>>"%ISS_TEMP%" echo   if CurUninstallStep = usPostUninstall then
+>>"%ISS_TEMP%" echo   begin
+>>"%ISS_TEMP%" echo     if MsgBox('Also delete Voice9 Phone user data (settings, logs, call recordings in Documents\voice9-phone)?', mbConfirmation, MB_YESNO) = IDYES then
+>>"%ISS_TEMP%" echo     begin
+>>"%ISS_TEMP%" echo       DelTree(ExpandConstant('{userdocs}\voice9-phone'), True, True, True);
+>>"%ISS_TEMP%" echo       if RegKeyExists(HKCU, 'Software\Voice9Phone') then
+>>"%ISS_TEMP%" echo         RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Voice9Phone');
+>>"%ISS_TEMP%" echo     end;
+>>"%ISS_TEMP%" echo   end;
+>>"%ISS_TEMP%" echo end;
+
 "%ISCC%" "%ISS_TEMP%"
 if errorlevel 1 (
     echo.

@@ -29,6 +29,7 @@ VideoWindowBridge& VideoWindowBridge::instance()
     return inst;
 }
 
+void VideoWindowBridge::requestMediaPermissions() {}
 void VideoWindowBridge::setRootView(quintptr) {}
 quintptr VideoWindowBridge::localContainerView() { return 0; }
 void VideoWindowBridge::clearLocalSurface() {}

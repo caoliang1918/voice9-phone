@@ -28,7 +28,16 @@ int main(int argc, char *argv[])
     app.setOrganizationDomain("voice9.phone");
 
     // 设置应用图标（窗口标题栏、任务栏、系统托盘统一使用）
+    // 注意：macOS 上应用/Dock/关于面板图标由 bundle 的 AppIcon.icns (CFBundleIconFile) 提供，
+    // 窗口标题栏本身不显示自定义图标。而 Qt 的 setWindowIcon 会经 QCocoa 层调用
+    // QImage::toCGImage() 把 PNG 转成 CGImage，在部分新版 macOS(如 27.3.x) 上会因
+    // CGColorSpace 校验触发 __CF_IS_OBJC SIGTRAP 崩溃，故 macOS 下跳过此调用。
+#if !defined(Q_OS_MACOS)
     app.setWindowIcon(QIcon(":/icons/AppIcon.png"));
+#endif
+
+    // 安装后首次启动即主动申请麦克风/摄像头权限，避免推迟到实际通话时才弹窗（仅 macOS 生效）
+    VideoWindowBridge::requestMediaPermissions();
 
     // 设置 Material 风格
     QQuickStyle::setStyle("Material");
