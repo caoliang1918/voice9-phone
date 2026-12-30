@@ -90,7 +90,7 @@ ApplicationWindow {
                 NavButton {
                     iconSource: "qrc:/icons/nav_dialer_gray.svg"
                     iconSourceActive: "qrc:/icons/nav_dialer_active.svg"
-                    label: "Dialer"
+                    label: "Dial"
                     navChecked: stackView.currentIndex === 0
                     Layout.fillWidth: true
                     onClicked: stackView.currentIndex = 0

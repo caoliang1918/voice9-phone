@@ -49,10 +49,13 @@ if [ -d "${PATCH_DIR}" ]; then
         # 按补丁名匹配对应的探针文件与特征字符串（补丁新增，未打补丁时不存在）
         probe_file=""
         probe_symbol=""
+        # 注意：不能用 dispatch_sync_on_main_queue 探测——该静态函数在 PJSIP 2.17
+        # 上游 metal_dev.m 里本来就存在，会误判为“已应用”而跳过补丁。
+        # queueFrame 是补丁真正新增的方法，上游源码中不存在。
         case "$patch_name" in
             0001-metal-renderer-fix.patch)
                 probe_file="pjmedia/src/pjmedia-videodev/metal_dev.m"
-                probe_symbol="dispatch_sync_on_main_queue"
+                probe_symbol="queueFrame"
                 ;;
         esac
         if [ -n "$probe_file" ] && [ -n "$probe_symbol" ] \

@@ -471,18 +471,8 @@ Item {
                     }
                 }
 
+                // 把多余高度留在底部：无 fillHeight 子项时 ColumnLayout 会把空间分摊到各项之间
                 Item { Layout.fillHeight: true }
-
-                // 保存按钮：固定在导航底部，所有分区可见
-                PrimaryButton {
-                    Layout.fillWidth: true
-                    implicitHeight: 40
-                    text: "Save Settings"
-                    icon.source: "qrc:/icons/check.svg"
-                    icon.width: 16
-                    icon.height: 16
-                    onClicked: appConfig.save()
-                }
             }
         }
 
@@ -747,8 +737,6 @@ Item {
                         id: addForm
                         visible: false
                         title: editingAccountId !== "" ? "Edit Account" : "New Account"
-                        subtitle: editingAccountId !== "" ? "Changes take effect after re-registration."
-                                                          : "The account registers automatically once added."
 
                         GridLayout {
                             Layout.fillWidth: true
@@ -907,7 +895,6 @@ Item {
 
                     PageHeader {
                         title: "Audio"
-                        description: "Choose playback and capture devices, and set your ring tone."
                     }
 
                     SettingsCard {
@@ -951,7 +938,6 @@ Item {
                         }
                         SettingsRow {
                             title: "Input level"
-                            description: "Speak to test your microphone"
                             // 分段式电平表
                             Row {
                                 spacing: 3
@@ -973,7 +959,6 @@ Item {
                         }
                         SettingsRow {
                             title: "Echo cancellation"
-                            description: "Reduce echo from the far end"
                             last: true
                             Button {
                                 text: "Calibrate"
@@ -1089,7 +1074,6 @@ Item {
 
                     PageHeader {
                         title: "Video"
-                        description: "Camera used for video calls."
                     }
 
                     SettingsCard {
@@ -1125,14 +1109,12 @@ Item {
 
                     PageHeader {
                         title: "Network"
-                        description: "Signalling, media encryption, bandwidth, ports and codecs."
                     }
 
                     SettingsCard {
                         title: "DTMF"
                         SettingsRow {
                             title: "Send method"
-                            description: "RFC 2833 sends tones in-band over RTP; SIP INFO uses signalling"
                             last: true
                             SegmentedControl {
                                 options: [
@@ -1158,7 +1140,6 @@ Item {
                         }
                         SettingsRow {
                             title: "Encryption is mandatory"
-                            description: "Reject calls that cannot be encrypted"
                             StyledSwitch {
                                 checked: appConfig.encryptionMandatory
                                 onToggled: appConfig.encryptionMandatory = checked
@@ -1201,7 +1182,6 @@ Item {
                         }
                         SettingsRow {
                             title: "Adaptive rate control"
-                            description: "Adjust bitrate automatically based on network quality"
                             last: true
                             StyledSwitch {
                                 checked: appConfig.adaptiveRateControl
@@ -1226,7 +1206,6 @@ Item {
 
                     SettingsCard {
                         title: "Ports"
-                        subtitle: "Turn a port off to let the system pick one automatically"
 
                         PortRow {
                             title: "SIP / UDP"
@@ -1259,7 +1238,6 @@ Item {
                         title: "Codecs"
                         SettingsRow {
                             title: "G.729"
-                            description: "Audio · 8 kbps, low bandwidth"
                             StyledSwitch {
                                 checked: appConfig.enableG729
                                 onToggled: appConfig.enableG729 = checked
@@ -1267,7 +1245,6 @@ Item {
                         }
                         SettingsRow {
                             title: "H.264"
-                            description: "Video"
                             last: true
                             StyledSwitch {
                                 checked: appConfig.enableH264
@@ -1296,7 +1273,6 @@ Item {
 
                     PageHeader {
                         title: "General"
-                        description: "Call handling preferences."
 
                         // 版本号取自 main.cpp 中 app.setApplicationVersion()
                         actions: [
@@ -1329,8 +1305,7 @@ Item {
                             }
                         }
                         SettingsRow {
-                            title: "Delay"
-                            description: "Seconds to ring before answering"
+                            title: "Delay (seconds)"
                             enabled: appConfig.autoAnswerEnabled
                             last: true
                             SpinBox {
@@ -1344,7 +1319,7 @@ Item {
 
                     SettingsCard {
                         title: "Call Recording"
-                        subtitle: "Keep days: 0 = unlimited"
+                        subtitle: "0 = unlimited"
                         SettingsRow {
                             title: "Record calls"
                             StyledSwitch {
@@ -1354,7 +1329,6 @@ Item {
                         }
                         SettingsRow {
                             title: "Stereo recording"
-                            description: "Left channel: you, right channel: remote party. Off mixes both into one mono track."
                             enabled: appConfig.recordingEnabled
                             StyledSwitch {
                                 checked: appConfig.recordingStereo
@@ -1362,8 +1336,7 @@ Item {
                             }
                         }
                         SettingsRow {
-                            title: "Keep recordings for"
-                            description: "Days"
+                            title: "Keep recordings for (days)"
                             enabled: appConfig.recordingEnabled
                             last: true
                             SpinBox {
