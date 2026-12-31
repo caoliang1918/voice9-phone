@@ -8,6 +8,7 @@ REM
 REM  Requirements:
 REM    - Windows 10/11 (curl.exe / tar.exe included)
 REM    - Visual Studio 2019 or 2022 with "Desktop development with C++"
+REM    - Git for Windows (git in PATH): applies local patches from patches\
 REM    - FFmpeg 8.x shared (includes .lib and .dll): auto-downloaded from GitHub
 REM    - bcg729: auto-downloaded and compiled from source
 REM    - OpenSSL x64 (optional, for TLS): https://slproweb.com/products/Win32OpenSSL.html
@@ -75,6 +76,67 @@ if not exist "%PJSIP_SRC_DIR%" (
     :pjsip_extracted
 ) else (
     echo [2/9] PJSIP source already present: %PJSIP_SRC_DIR%
+)
+
+REM ---- 2b. apply local patches (mirror of build_pjsip_macos.sh) ----
+REM Patch files must be LF in the working tree (.gitattributes enforces this);
+REM CRLF patch text will not match the LF source files with git apply.
+set "PATCH_DIR=%~dp0patches"
+if exist "%PATCH_DIR%\*.patch" (
+    echo [2b/10] Applying local PJSIP patches...
+    where git >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] git not found in PATH - required to apply PJSIP patches
+        echo         Install Git for Windows: https://git-scm.com/download/win
+        exit /b 1
+    )
+    pushd "%PJSIP_SRC_DIR%"
+    for %%p in ("%PATCH_DIR%\*.patch") do (
+        set "PROBE_FILE="
+        set "PROBE_SYMBOL="
+        if /i "%%~nxp"=="0001-metal-renderer-fix.patch" (
+            set "PROBE_FILE=pjmedia\src\pjmedia-videodev\metal_dev.m"
+            set "PROBE_SYMBOL=queueFrame"
+        )
+        if /i "%%~nxp"=="0002-h264-fmtp-fallback.patch" (
+            set "PROBE_FILE=pjmedia\src\pjmedia\vid_codec_util.c"
+            set "PROBE_SYMBOL=has_pktz_mode"
+        )
+        if /i "%%~nxp"=="0003-openssl4-asn1-string.patch" (
+            set "PROBE_FILE=pjlib\src\pj\ssl_sock_ossl.c"
+            set "PROBE_SYMBOL=ASN1_STRING_get0_data"
+        )
+        set "PATCH_APPLIED="
+        if defined PROBE_FILE (
+            findstr /c:"!PROBE_SYMBOL!" "!PROBE_FILE!" >nul 2>&1
+            if not errorlevel 1 set "PATCH_APPLIED=1"
+        )
+        if defined PATCH_APPLIED (
+            echo   %%~nxp already applied - skipping
+        ) else (
+            echo   applying %%~nxp ...
+            git apply --whitespace=nowarn "%%~fp"
+            if errorlevel 1 (
+                echo [ERROR] Failed to apply %%~nxp - PJSIP version changed or source modified?
+                popd
+                exit /b 1
+            )
+        )
+    )
+    REM Second pass verification: required patches must be in place
+    findstr /c:"42E01F" "%PJSIP_SRC_DIR%\pjmedia\src\pjmedia\vid_codec_util.c" >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] vid_codec_util.c missing H264 42E01F fallback - patch 0002 not effective
+        popd
+        exit /b 1
+    )
+    findstr /c:"ASN1_STRING_get0_data" "%PJSIP_SRC_DIR%\pjlib\src\pj\ssl_sock_ossl.c" >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] ssl_sock_ossl.c missing OpenSSL 4 ASN.1 accessor fix - patch 0003 not effective
+        popd
+        exit /b 1
+    )
+    popd
 )
 
 REM ---- 3. download and extract FFmpeg shared dev package ----
@@ -225,6 +287,8 @@ echo [7/10] Writing config_site.h...
     echo #define PJSIP_AUTH_AUTO_SEND_NEXT 1
     echo /* BCG729 codec enabled (bcg729 compiled above) */
     echo #define PJMEDIA_HAS_BCG729 1
+    echo /* bcg729 is linked as a static library */
+    echo #define BCG729_STATIC 1
     echo /* Opus codec enabled (opus compiled above) */
     echo #define PJMEDIA_HAS_OPUS_CODEC 1
     echo /* Enable SSL/TLS socket support */
@@ -243,7 +307,7 @@ if exist "%FFMPEG_DIR%\include" (
 )
 if defined OPENSSL_DIR (
     set PROPS_INC=!PROPS_INC!%OPENSSL_DIR%\include;
-    if defined OPENSSL_LIB_DIR set PROPS_LIB=!PROPS_LIB%!OPENSSL_LIB_DIR!;
+    if defined OPENSSL_LIB_DIR set PROPS_LIB=!PROPS_LIB!!OPENSSL_LIB_DIR!;
 )
 (
     echo ^<Project^>
@@ -256,8 +320,12 @@ if defined OPENSSL_DIR (
 ) > "%PJSIP_SRC_DIR%\Directory.Build.props"
 
 REM ---- 9. build ----
-echo [9/10] Building PJSIP (%BUILD_CONFIG% %BUILD_PLATFORM%), may take several minutes...
-"%MSBUILD%" "%PJSIP_SRC_DIR%\pjproject-vs14.sln" /m /p:Configuration=%BUILD_CONFIG% /p:Platform=%BUILD_PLATFORM% /p:PlatformToolset=v143 /p:VisualStudioVersion=17.0 /v:m
+REM Build the static library targets only. The bundled test/sample projects
+REM (pjlib_test, samples, pjsua, ...) link via nmake/cl without a vcvars
+REM environment and fail on system libs (Iphlpapi.lib, dsound.lib, ...).
+set LIB_TARGETS=pjlib;pjlib_util;pjnath;pjmedia;pjmedia_codec;pjmedia_videodev;pjmedia_audiodev;pjsip_core;pjsip_simple;pjsip_ua;pjsua_lib;pjsua2_lib;libgsmcodec;libilbccodec;libresample;libspeex;libmilenage;libsrtp;libg7221codec;libbaseclasses;libwebrtc;libyuv
+echo [9/10] Building PJSIP libraries (%BUILD_CONFIG% %BUILD_PLATFORM%), may take several minutes...
+"%MSBUILD%" "%PJSIP_SRC_DIR%\pjproject-vs14.sln" /m /t:%LIB_TARGETS% /p:Configuration=%BUILD_CONFIG% /p:Platform=%BUILD_PLATFORM% /p:PlatformToolset=v143 /p:VisualStudioVersion=17.0 /v:m
 if errorlevel 1 (
     echo [ERROR] PJSIP build failed.
     echo         Re-run the script or open pjproject-vs14.sln in Visual Studio for details.
@@ -276,26 +344,30 @@ for %%M in (pjlib pjlib-util pjnath pjmedia pjsip) do (
 )
 
 REM static libraries (Release only, plain names for CMake)
-for %%L in (pjsua2 pjsua pjsip-ua pjsip-simple pjsip pjmedia-codec pjmedia-videodev pjmedia-audiodev pjmedia pjnath pjlib-util pj srtp resample gsmcodec ilbccodec g7221codec webrtc yuv) do (
-    set FOUND=
-    for /r "%PJSIP_SRC_DIR%" %%f in (*.lib) do (
-        set FN=%%~nxf
-        echo !FN! | findstr /i /r "lib%%L[-._]" >nul
-        if not errorlevel 1 (
-            echo !FN! | findstr /i "release" >nul
-            if not errorlevel 1 (
-                if not defined FOUND (
-                    copy /y "%%f" "%INSTALL_DIR%\lib\%%L.lib" >nul
-                    set FOUND=1
-                    echo   %%~nxf
-                )
-            )
-        )
-    )
-    if not defined FOUND (
-        echo   [WARN] %%L: no Release .lib found - check the build output
-    )
-)
+REM Matches the pjproject-vs14.sln x64 Release output names, e.g.
+REM   pjsip\lib\pjsua2-lib-x86_64-x64-vc14-Release.lib -> pjsua2.lib
+REM   third_party\lib\libsrtp-x86_64-x64-vc14-Release.lib -> srtp.lib
+call :collect_lib pjsua2          pjsip\lib\pjsua2-lib-*-Release.lib
+call :collect_lib pjsua           pjsip\lib\pjsua-lib-*-Release.lib
+call :collect_lib pjsip-ua        pjsip\lib\pjsip-ua-*-Release.lib
+call :collect_lib pjsip-simple    pjsip\lib\pjsip-simple-*-Release.lib
+call :collect_lib pjsip           pjsip\lib\pjsip-core-*-Release.lib
+call :collect_lib pjmedia-codec   pjmedia\lib\pjmedia-codec-*-Release.lib
+call :collect_lib pjmedia-videodev pjmedia\lib\pjmedia-videodev-*-Release.lib
+call :collect_lib pjmedia-audiodev pjmedia\lib\pjmedia-audiodev-*-Release.lib
+call :collect_lib pjmedia         pjmedia\lib\pjmedia-x86_64-*-Release.lib
+call :collect_lib pjnath          pjnath\lib\pjnath-*-Release.lib
+call :collect_lib pjlib-util      pjlib-util\lib\pjlib-util-*-Release.lib
+call :collect_lib pj              pjlib\lib\pjlib-x86_64-*-Release.lib
+call :collect_lib srtp            third_party\lib\libsrtp-*-Release.lib
+call :collect_lib resample        third_party\lib\libresample-*-Release.lib
+call :collect_lib gsmcodec        third_party\lib\libgsmcodec-*-Release.lib
+call :collect_lib ilbccodec       third_party\lib\libilbccodec-*-Release.lib
+call :collect_lib g7221codec      third_party\lib\libg7221codec-*-Release.lib
+call :collect_lib webrtc          third_party\lib\libwebrtc-*-Release.lib
+call :collect_lib yuv             third_party\lib\libyuv-*-Release.lib
+call :collect_lib speex           third_party\lib\libspeex-*-Release.lib
+call :collect_lib milenage        third_party\lib\libmilenage-*-Release.lib
 
 REM OpenSSL libs - provide both CMake-friendly names (ssl/crypto) and DEFAULTLIB names (libssl/libcrypto)
 REM PJSIP static libs embed DEFAULTLIB directives referencing libssl.lib/libcrypto.lib
@@ -329,3 +401,19 @@ echo         cd voice9-phone
 echo         run.bat build
 echo ============================================
 endlocal
+exit /b 0
+
+REM ---- helper: copy one Release static library to INSTALL_DIR\lib ----
+:collect_lib
+REM %1 = destination library name (without .lib)
+REM %2 = source pattern relative to PJSIP_SRC_DIR
+set "LIB_FOUND="
+for %%f in ("%PJSIP_SRC_DIR%\%~2") do (
+    if not defined LIB_FOUND (
+        copy /y "%%f" "%INSTALL_DIR%\lib\%~1.lib" >nul
+        set "LIB_FOUND=1"
+        echo   %%~nxf
+    )
+)
+if not defined LIB_FOUND echo   [WARN] %~1: no Release .lib found - check the build output
+goto :eof

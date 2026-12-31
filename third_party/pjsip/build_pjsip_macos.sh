@@ -36,7 +36,7 @@ fi
 tar xzf "${PJSIP_VERSION}.tar.gz"
 cd "pjproject-${PJSIP_VERSION}"
 
-# ─── 应用本地补丁（Metal 渲染器死锁/崩溃修复） ─────────────────────────────────
+# ─── 应用本地补丁（Metal 渲染器修复 / H264 fmtp 兜底 / OpenSSL 4 兼容） ────────
 # 注意：BSD patch 的 --dry-run --reverse 对本补丁会误报“已应用”，
 # 必须用目标文件里补丁新增的特征符号来判断是否真的打上；
 # 未打补丁会导致挂断视频通话时主线程 while(is_rendering) 死循环卡死
@@ -61,6 +61,10 @@ if [ -d "${PATCH_DIR}" ]; then
                 probe_file="pjmedia/src/pjmedia/vid_codec_util.c"
                 probe_symbol="has_pktz_mode"
                 ;;
+            0003-openssl4-asn1-string.patch)
+                probe_file="pjlib/src/pj/ssl_sock_ossl.c"
+                probe_symbol="ASN1_STRING_get0_data"
+                ;;
         esac
         if [ -n "$probe_file" ] && [ -n "$probe_symbol" ] \
             && grep -q "$probe_symbol" "$probe_file" 2>/dev/null; then
@@ -81,6 +85,12 @@ if [ -d "${PATCH_DIR}" ]; then
     # 二次验证：H264 缺省 profile-level-id 兜底（42E01F）必须已落盘
     if ! grep -q "42E01F" pjmedia/src/pjmedia/vid_codec_util.c 2>/dev/null; then
         echo "错误: vid_codec_util.c 未含 H264 42E01F 兜底，补丁未生效"
+        exit 1
+    fi
+
+    # 二次验证：OpenSSL 4 中 ASN1_STRING 已不透明，必须改用访问器，否则编译失败
+    if ! grep -q "ASN1_STRING_get0_data" pjlib/src/pj/ssl_sock_ossl.c 2>/dev/null; then
+        echo "错误: ssl_sock_ossl.c 未改用 ASN1_STRING 访问器，补丁 0003 未生效"
         exit 1
     fi
 fi
