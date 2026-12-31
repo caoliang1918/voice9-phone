@@ -40,6 +40,12 @@ APP_BIN="$APP_BUNDLE/Contents/MacOS/Voice9Phone"
 FRAMEWORKS="$APP_BUNDLE/Contents/Frameworks"
 DIST_DIR="$SCRIPT_DIR/dist"
 
+# 最低支持 macOS 版本（与 CMakeLists.txt / Info.plist.in 保持一致）。
+# 注意：打包机 Homebrew 依赖（Qt、ffmpeg 等）的 minos 取决于安装时的系统，
+# 在新系统（如 macOS 27）上打包会带入 minos 26.0+/27.x 的 dylib，
+# 旧系统上启动即报“不能与此版本的 macOS 配合使用”或 dyld 失败，必须在新旧系统上重新打包。
+MIN_MACOS_VERSION="15.0"
+
 # 版本号：命令行参数优先，否则从 CMakeLists.txt 提取
 VERSION="${1:-}"
 if [ -z "$VERSION" ]; then
@@ -73,6 +79,7 @@ if ! cmake .. \
     -DCMAKE_BUILD_TYPE=Release \
     -DPJSIP_ROOT="$SCRIPT_DIR/third_party/pjsip/$PJSIP_INSTALL" \
     -DCMAKE_PREFIX_PATH="$QT_CMAKE_PREFIX" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_MACOS_VERSION" \
     $ARCH_FLAG \
     > build.log 2>&1; then
     log_error "CMake configure failed:"
@@ -180,6 +187,39 @@ if [ -n "$REMAIN" ] || [ -n "$RPHASE" ]; then
 else
     log_info "All dylib references are bundle-relative"
 fi
+
+# ── 3.5 最低系统版本校验：所有嵌入二进制的 minos 不得高于目标最低 macOS 版本 ──
+# 主程序 minos 由链接时的 deployment target 决定（已显式固定）；
+# 但 Qt 框架、Homebrew 第三方 dylib、插件的 minos 取决于打包机环境，
+# 通过校验拦截“在过高版本 macOS 上打包”产生的不兼容包
+log_info "Checking minos of bundled binaries (target macOS $MIN_MACOS_VERSION)..."
+_is_newer_than() { # $1 > $2 时返回 0
+    awk -v a="$1" -v b="$2" 'BEGIN {
+        n = split(a, x, "."); m = split(b, y, ".");
+        for (i = 1; i <= 3; i++) {
+            xi = (i <= n) ? x[i] + 0 : 0; yi = (i <= m) ? y[i] + 0 : 0;
+            if (xi > yi) exit 0; if (xi < yi) exit 1;
+        }
+        exit 1;
+    }'
+}
+BAD_COUNT=0
+while IFS= read -r bin; do
+    file "$bin" 2>/dev/null | grep -q "Mach-O" || continue
+    minos="$(vtool -show-build "$bin" 2>/dev/null | awk '/minos/{print $2; exit}')"
+    [ -n "$minos" ] || continue
+    if _is_newer_than "$minos" "$MIN_MACOS_VERSION"; then
+        log_error "  minos $minos > $MIN_MACOS_VERSION: ${bin#$APP_BUNDLE/}"
+        BAD_COUNT=$((BAD_COUNT + 1))
+    fi
+done < <(find "$APP_BUNDLE" -type f \( -name "*.dylib" -o -perm -111 \) 2>/dev/null)
+if [ "$BAD_COUNT" -gt 0 ]; then
+    log_error "$BAD_COUNT binaries require macOS newer than $MIN_MACOS_VERSION; aborting DMG creation."
+    log_error "This usually means packaging on a macOS newer than $MIN_MACOS_VERSION with Homebrew deps built for the newer OS."
+    log_error "Rebuild/package on a macOS $MIN_MACOS_VERSION (or lower) machine."
+    exit 1
+fi
+log_info "All bundled binaries support macOS $MIN_MACOS_VERSION+"
 
 # ── 4. ad-hoc 重签名（macdeployqt 与兜底拷贝改动了 bundle 内容）──────────
 log_info "Signing bundle..."

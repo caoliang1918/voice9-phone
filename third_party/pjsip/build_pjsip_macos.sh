@@ -187,9 +187,12 @@ echo "[4/6] 运行 configure..."
 # FFmpeg 9 库 ABI 错位，导致 ffmpeg 视频编解码器注册失败
 # （videoCodecEnum2 为空、INVITE SDP 视频端口为 0）
 FFMPEG_PREFIX="$(brew --prefix ffmpeg)"
-export CFLAGS="-I${FFMPEG_PREFIX}/include -I/usr/local/include -I/opt/homebrew/include"
-export LDFLAGS="-L/usr/local/lib -L/opt/homebrew/lib -L/opt/homebrew/opt/gnutls/lib"
-export CPPFLAGS="-I${FFMPEG_PREFIX}/include -I/usr/local/include -I/opt/homebrew/include -I/opt/homebrew/opt/gnutls/include"
+# 显式指定最低系统版本（与 CMakeLists.txt 的 CMAKE_OSX_DEPLOYMENT_TARGET 一致），
+# 否则默认取构建机系统版本，在新系统上编出的静态库会要求过高的 macOS 版本
+MIN_MACOS_VERSION="15.0"
+export CFLAGS="-mmacosx-version-min=${MIN_MACOS_VERSION} -I${FFMPEG_PREFIX}/include -I/usr/local/include -I/opt/homebrew/include"
+export LDFLAGS="-mmacosx-version-min=${MIN_MACOS_VERSION} -L/usr/local/lib -L/opt/homebrew/lib -L/opt/homebrew/opt/gnutls/lib"
+export CPPFLAGS="-mmacosx-version-min=${MIN_MACOS_VERSION} -I${FFMPEG_PREFIX}/include -I/usr/local/include -I/opt/homebrew/include -I/opt/homebrew/opt/gnutls/include"
 
 # 临时重命名系统级 x86_64 bcg729 库，避免 configure 误检测
 if [ -f /usr/local/lib/libbcg729.a ]; then

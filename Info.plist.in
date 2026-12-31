@@ -19,7 +19,7 @@
     <key>CFBundleShortVersionString</key>
     <string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
     <key>LSMinimumSystemVersion</key>
-    <string>12.0</string>
+    <string>15.0</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Voice9 Phone 需要使用麦克风进行语音通话</string>
     <key>NSCameraUsageDescription</key>

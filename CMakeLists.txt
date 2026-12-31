@@ -1,4 +1,14 @@
 cmake_minimum_required(VERSION 3.22)
+
+# macOS 最低支持版本（与 Info.plist.in 的 LSMinimumSystemVersion 保持一致）。
+# 必须显式指定：未指定时 CMake 默认取构建机系统版本，在 macOS 27 等新系统上
+# 打包会产出 minos 27.0 的二进制，在 macOS 15 上启动即报
+# “应用程序的这个版本不能与此版本的 macOS 配合使用”。
+# 放在 project() 之前，确保首次编译器探测即带上 -mmacosx-version-min。
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS deployment version" FORCE)
+endif()
+
 project(Voice9Phone VERSION 1.0.0 LANGUAGES CXX C)
 
 if(APPLE)
