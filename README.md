@@ -44,7 +44,7 @@ A cross-platform desktop SIP audio/video softphone built with Qt 6 + PJSIP.
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/api/register` | POST | Register/update an account, body: `{"username", "display_name", "secret", "domain", "transport"}` (also accepts legacy `domian`/`protocol`/`protocal`); returns `account_id`, `transport`, `reg_state` |
+| `/api/register` | POST | Register/update an account, body: `{"username", "display_name", "secret", "domain", "transport"}` (also accepts legacy `protocol`/`protocal`); `domain` may carry a transport prefix such as `tls:host:port` (case-insensitive); returns `account_id`, `transport`, `reg_state` |
 | `/api/register` | DELETE | Remove an account, query: `?account_id=username@server` |
 | `/api/unregister` | POST | Unregister an account (keeps its configuration), body: `{"account_id": "username@server"}` |
 | `/api/invite` | POST | Place an outbound call, body: `{"called": "number", "account_id": "optional, defaults to the default account"}`; returns 409 when not registered |

@@ -175,16 +175,24 @@ void ApiServer::handleRegister(QTcpSocket* socket, const QByteArray& body)
     QString username    = obj.value("username").toString().trimmed();
     QString displayName = obj.value("display_name").toString().trimmed();
     QString secret      = obj.value("secret").toString().trimmed();
-    // 调用方 body 字段为 "domian"，同时兼容标准拼写 "domain"
-    QString server      = obj.value("domian").toString().trimmed();
-    if (server.isEmpty()) {
-        server = obj.value("domain").toString().trimmed();
+    QString server      = obj.value("domain").toString().trimmed();
+
+    // 兼容 domain 中携带传输前缀的写法（如 "tls:dev.voice9.com:7481"）：
+    // tls/tcp/udp 前缀（不区分大小写）会被剥离，并作为 transport 的缺省值
+    QString prefixTransport;
+    const int prefixColon = server.indexOf(':');
+    if (prefixColon > 0) {
+        const QString prefix = server.left(prefixColon).toLower();
+        if (prefix == "tls" || prefix == "tcp" || prefix == "udp") {
+            prefixTransport = prefix.toUpper();
+            server = server.mid(prefixColon + 1).trimmed();
+        }
     }
 
     if (username.isEmpty() || secret.isEmpty() || server.isEmpty()) {
         QJsonObject err;
         err["success"] = false;
-        err["message"] = "Missing required field: username/secret/domian";
+        err["message"] = "Missing required field: username/secret/domain";
         sendJson(socket, 400, "Bad Request", err);
         return;
     }
@@ -193,7 +201,7 @@ void ApiServer::handleRegister(QTcpSocket* socket, const QByteArray& body)
     if (server.length() > 32) {
         QJsonObject err;
         err["success"] = false;
-        err["message"] = QString("Field 'domian' too long: %1 chars (max 32)").arg(server.length());
+        err["message"] = QString("Field 'domain' too long: %1 chars (max 32)").arg(server.length());
         sendJson(socket, 400, "Bad Request", err);
         return;
     }
@@ -229,6 +237,9 @@ void ApiServer::handleRegister(QTcpSocket* socket, const QByteArray& body)
     }
     if (transport.isEmpty()) {
         transport = obj.value("protocal").toString().trimmed();
+    }
+    if (transport.isEmpty()) {
+        transport = prefixTransport;  // domain 前缀（tls:/tcp:/udp:）优先于默认 TCP
     }
     if (transport.isEmpty()) {
         transport = "TCP";

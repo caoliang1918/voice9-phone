@@ -48,7 +48,7 @@
 
 | 接口 | 方法 | 说明 |
 |---|---|---|
-| `/api/register` | POST | 注册/更新账号，body：`{"username", "display_name", "secret", "domain", "transport"}`（兼容 `domian`/`protocol`/`protocal`），返回 `account_id`、`transport`、`reg_state` |
+| `/api/register` | POST | 注册/更新账号，body：`{"username", "display_name", "secret", "domain", "transport"}`（兼容 `protocol`/`protocal`）；`domain` 可带传输前缀（如 `tls:host:port`，不区分大小写），返回 `account_id`、`transport`、`reg_state` |
 | `/api/register` | DELETE | 删除指定账号，query：`?account_id=username@server` |
 | `/api/unregister` | POST | 注销指定账号的 REGISTER（保留账号配置），body：`{"account_id": "username@server"}` |
 | `/api/invite` | POST | 发起外呼，body：`{"called": "号码", "account_id": "可选，不传走默认账号"}`，未注册时返回 409 |

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Voice9Phone VERSION 1.1.0 LANGUAGES CXX C)
+project(Voice9Phone VERSION 1.0.0 LANGUAGES CXX C)
 
 if(APPLE)
     enable_language(OBJCXX)
